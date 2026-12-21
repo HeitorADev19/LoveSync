@@ -1,0 +1,511 @@
+const TOKEN_KEY = "lovesync-access-token";
+const THEME_KEY = "lovesync-theme";
+const API_BASE_URL = document.querySelector('meta[name="api-base-url"]').content.replace(/\/+$/, "");
+const emptyState = { goals: [], routines: [], memories: [], expenses: [] };
+
+const viewTitles = {
+  inicio: "Visão geral",
+  metas: "Nossos planos",
+  rotina: "Rotina a dois",
+  memorias: "Nossas memórias",
+  financas: "Finanças",
+};
+
+let state = structuredClone(emptyState);
+let activeView = "inicio";
+let currentUser = null;
+let authMode = "login";
+let toastTimeout;
+
+const authScreen = document.querySelector("#auth-screen");
+const appShell = document.querySelector("#app-shell");
+const content = document.querySelector("#page-content");
+const dialog = document.querySelector("#entry-dialog");
+const form = document.querySelector("#entry-form");
+const formFields = document.querySelector("#form-fields");
+const profileDialog = document.querySelector("#profile-dialog");
+const profileForm = document.querySelector("#profile-form");
+const toast = document.querySelector("#toast");
+const authForm = document.querySelector("#auth-form");
+const themeColor = document.querySelector('meta[name="theme-color"]');
+const sidebar = document.querySelector("#sidebar");
+const mobileOverlay = document.querySelector("#mobile-overlay");
+const mobileMenu = document.querySelector("#mobile-menu");
+
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function errorMessage(detail, fallback) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((item) => item.msg).filter(Boolean).join("; ") || fallback;
+  return fallback;
+}
+
+async function apiRequest(path, options = {}) {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const headers = new Headers(options.headers || {});
+  headers.set("Accept", "application/json");
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch (error) {
+    throw new Error(`Não foi possível acessar a API em ${API_BASE_URL}. Confira se o backend está em execução e se o endereço da API está correto.`);
+  }
+
+  if (response.status === 401 && path !== "/auth/login" && path !== "/auth/signup") {
+    localStorage.removeItem(TOKEN_KEY);
+    currentUser = null;
+    showAuth("Sua sessão expirou. Entre novamente.");
+    throw new Error("Sua sessão expirou. Entre novamente.");
+  }
+  if (!response.ok) {
+    let detail;
+    try {
+      detail = (await response.json()).detail;
+    } catch (error) {
+      console.error("A API retornou um erro sem uma resposta JSON válida.", error);
+    }
+    throw new Error(errorMessage(detail, `A API respondeu com o erro ${response.status}.`));
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+function money(amount) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(amount);
+}
+
+function displayDate(value) {
+  if (!value) return "Sem prazo";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", year: "numeric" }).format(date);
+}
+
+function currentDate() {
+  return new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+}
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+
+function updateProfileDisplay(user) {
+  const displayName = user.full_name || user.email || "Minha conta";
+  const initials = displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+  document.querySelector("#profile-name").textContent = displayName;
+  document.querySelector("#profile-avatar").textContent = initials;
+  document.querySelector("#topbar-profile-button").textContent = initials;
+  document.querySelector("#topbar-profile-button").setAttribute("aria-label", `Editar perfil de ${displayName}`);
+}
+
+function openProfileDialog() {
+  if (!currentUser) {
+    showToast("Entre na sua conta para editar o perfil.");
+    return;
+  }
+  profileForm.elements.full_name.value = currentUser.full_name;
+  profileForm.elements.email.value = currentUser.email;
+  document.querySelector("#profile-error").textContent = "";
+  profileDialog.showModal();
+  profileForm.elements.full_name.focus();
+}
+
+async function updateProfile(event) {
+  event.preventDefault();
+  const submitButton = profileForm.querySelector('[type="submit"]');
+  submitButton.disabled = true;
+  document.querySelector("#profile-error").textContent = "";
+  try {
+    const updatedUser = await apiRequest("/users/me", {
+      method: "PATCH",
+      body: {
+        full_name: profileForm.elements.full_name.value.trim(),
+        email: profileForm.elements.email.value.trim(),
+      },
+    });
+    currentUser = updatedUser;
+    updateProfileDisplay(updatedUser);
+    profileDialog.close();
+    render();
+    showToast("Perfil atualizado com sucesso.");
+  } catch (error) {
+    document.querySelector("#profile-error").textContent = error.message;
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  document.documentElement.dataset.theme = isDark ? "dark" : "light";
+  themeColor.content = isDark ? "#201c1b" : "#fbf8f6";
+  document.querySelectorAll(".theme-toggle").forEach((button) => {
+    const label = isDark ? "Ativar tema claro" : "Ativar tema escuro";
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  });
+  localStorage.setItem(THEME_KEY, isDark ? "dark" : "light");
+}
+
+function showAuth(message = "") {
+  appShell.hidden = true;
+  authScreen.hidden = false;
+  document.querySelector("#auth-error").textContent = message;
+  document.querySelector("#api-url-label").textContent = API_BASE_URL;
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === "signup";
+  document.querySelector("#login-tab").classList.toggle("active", !isSignup);
+  document.querySelector("#signup-tab").classList.toggle("active", isSignup);
+  document.querySelector("#login-tab").setAttribute("aria-selected", String(!isSignup));
+  document.querySelector("#signup-tab").setAttribute("aria-selected", String(isSignup));
+  document.querySelector("#name-field").hidden = !isSignup;
+  document.querySelector("#couple-field").hidden = !isSignup;
+  document.querySelector("#full-name").required = isSignup;
+  document.querySelector("#couple-name").required = isSignup;
+  document.querySelector("#auth-title").textContent = isSignup ? "Vamos criar o espaço de vocês." : "Que bom ter você por aqui.";
+  document.querySelector("#auth-subtitle").textContent = isSignup
+    ? "Crie sua conta e comece a organizar a vida a dois."
+    : "Entre para cuidar dos planos e momentos de vocês.";
+  document.querySelector("#auth-submit").innerHTML = isSignup
+    ? 'Criar meu espaço <span aria-hidden="true">→</span>'
+    : 'Entrar no nosso espaço <span aria-hidden="true">→</span>';
+  document.querySelector("#auth-password").autocomplete = isSignup ? "new-password" : "current-password";
+  document.querySelector("#auth-error").textContent = "";
+}
+
+async function loadWorkspace() {
+  document.querySelector("#connection-status").textContent = "Carregando dados";
+  content.innerHTML = '<div class="empty-state"><strong>Buscando o espaço de vocês...</strong><p>Carregando os dados salvos na API.</p></div>';
+  const [user, goals, routines, memories, expenses] = await Promise.all([
+    apiRequest("/users/me"),
+    apiRequest("/users/goals"),
+    apiRequest("/users/routines"),
+    apiRequest("/users/memories"),
+    apiRequest("/users/expenses"),
+  ]);
+  currentUser = user;
+  state = {
+    goals: goals.map((goal) => ({
+      ...goal,
+      progress: goal.completed ? 100 : 0,
+      date: displayDate(goal.due_date),
+      category: "Nosso plano",
+    })),
+    routines,
+    memories: memories.map((memory) => ({ ...memory, date: displayDate(memory.created_at) })),
+    expenses: expenses.map((expense) => ({ ...expense, date: displayDate(expense.created_at) })),
+  };
+  updateProfileDisplay(user);
+  document.querySelector("#connection-status").textContent = "API conectada";
+  authScreen.hidden = true;
+  appShell.hidden = false;
+  render();
+}
+
+async function authenticate(event) {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(authForm).entries());
+  const button = document.querySelector("#auth-submit");
+  button.disabled = true;
+  button.textContent = authMode === "signup" ? "Criando seu espaço..." : "Entrando...";
+  document.querySelector("#auth-error").textContent = "";
+  try {
+    const endpoint = authMode === "signup" ? "/auth/signup" : "/auth/login";
+    const payload = authMode === "signup"
+      ? { email: values.email, password: values.password, full_name: values.full_name.trim(), couple_name: values.couple_name.trim() }
+      : { email: values.email, password: values.password };
+    const result = await apiRequest(endpoint, { method: "POST", body: payload });
+    localStorage.setItem(TOKEN_KEY, result.access_token);
+    await loadWorkspace();
+  } catch (error) {
+    document.querySelector("#auth-error").textContent = error.message;
+    button.innerHTML = authMode === "signup"
+      ? 'Criar meu espaço <span aria-hidden="true">→</span>'
+      : 'Entrar no nosso espaço <span aria-hidden="true">→</span>';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function setView(view) {
+  if (!viewTitles[view]) return;
+  activeView = view;
+  document.querySelector("#breadcrumb-current").textContent = viewTitles[view];
+  document.querySelectorAll(".nav-link").forEach((link) => {
+    const selected = link.dataset.view === view;
+    link.classList.toggle("active", selected);
+    if (selected) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  sidebar.classList.remove("open");
+  mobileOverlay.classList.remove("show");
+  mobileMenu.setAttribute("aria-expanded", "false");
+  render();
+}
+
+function pageHeader(title, subtitle, buttonLabel = "Adicionar") {
+  return `<div class="page-title-row">
+    <div><span class="eyebrow">FEITO A DOIS, NO NOSSO TEMPO</span><h1>${title}</h1><p>${subtitle}</p></div>
+    <div class="page-title-actions"><button class="button button-primary add-entry">${buttonLabel} <span aria-hidden="true">＋</span></button></div>
+  </div>`;
+}
+
+function goalCard(goal) {
+  return `<article class="panel goal-card">
+    <div class="goal-top"><span class="goal-icon" aria-hidden="true">${escapeHtml(goal.icon || "♡")}</span><span class="goal-tag">${escapeHtml(goal.category || "Nosso plano")}</span></div>
+    <h3>${escapeHtml(goal.title)}</h3><p>${escapeHtml(goal.description || "Um plano especial para vocês.")}</p>
+    <div class="goal-progress-row"><span>Progresso de vocês</span><strong>${Number(goal.progress) || 0}%</strong></div>
+    <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.max(0, Number(goal.progress) || 0))}%"></div></div>
+    <div class="goal-footer"><span>${escapeHtml(goal.date || "Sem prazo definido")}</span><span class="goal-members"><span class="avatar avatar-ana">A</span><span class="avatar avatar-lucas">L</span></span></div>
+  </article>`;
+}
+
+function routineRow(routine) {
+  return `<div class="routine-row">
+    <span class="plan-check" aria-hidden="true">♡</span>
+    <span class="routine-name">${escapeHtml(routine.title)}</span>
+    <span class="routine-time">${escapeHtml(routine.schedule || "")}</span>
+  </div>`;
+}
+
+function overview() {
+  const totalExpenses = state.expenses.reduce((total, expense) => total + Number(expense.amount || 0), 0);
+  const openGoals = state.goals.filter((goal) => Number(goal.progress) < 100);
+  const firstName = (currentUser?.full_name || "Olá").trim().split(/\s+/)[0];
+  return `<div class="welcome-row">
+    <div><span class="eyebrow">UM LUGAR SÓ DE VOCÊS</span><h1>Olá, ${escapeHtml(firstName)} <span aria-hidden="true">☀</span></h1><p>Que bom ter você por aqui. <span>Um dia de cada vez.</span></p></div>
+    <div class="date-pill"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 3v4M16.5 3v4M4 9.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>${escapeHtml(currentDate())}</div>
+  </div>
+  <section class="hero-card">
+    <div class="hero-copy"><span class="eyebrow">UM LUGAR SÓ DE VOCÊS</span><h2>As melhores coisas<br />a gente constrói junto.</h2><p>Planos, pequenos rituais e lembranças para guardar.</p><button class="button button-primary hero-button" data-view="metas">Explorar nosso espaço <span aria-hidden="true">→</span></button></div>
+    <div class="hero-art" aria-hidden="true"><span class="orbit orbit-one">✦</span><span class="orbit orbit-two">✧</span><span class="orbit orbit-three"></span><span class="hero-heart">♡</span></div>
+  </section>
+  <section class="stats-grid" aria-label="Resumo do casal">
+    <article class="stat-card"><span class="stat-icon rose" aria-hidden="true">◎</span><div><p class="stat-label">Planos em andamento</p><p class="stat-value">${openGoals.length.toString().padStart(2, "0")}</p><p class="stat-note">cada um no seu tempo</p></div></article>
+    <article class="stat-card"><span class="stat-icon sage" aria-hidden="true">✓</span><div><p class="stat-label">Rituais cadastrados</p><p class="stat-value">${state.routines.length.toString().padStart(2, "0")}</p><p class="stat-note"><span class="positive">Pequenos momentos contam</span></p></div></article>
+    <article class="stat-card"><span class="stat-icon lavender" aria-hidden="true">♡</span><div><p class="stat-label">Memórias guardadas</p><p class="stat-value">${state.memories.length.toString().padStart(2, "0")}</p><p class="stat-note">e muitas por vir</p></div></article>
+    <article class="stat-card"><span class="stat-icon amber" aria-hidden="true">↗</span><div><p class="stat-label">Despesas compartilhadas</p><p class="stat-value">${money(totalExpenses)}</p><p class="stat-note">registradas por vocês</p></div></article>
+  </section>
+  <div class="overview-grid">
+    <section class="panel plan-panel"><div class="section-heading"><div><h2>Planos que nos movem</h2><p>Sonhos ficam mais perto quando são compartilhados.</p></div><button class="text-link" data-view="metas">Ver todos <span aria-hidden="true">→</span></button></div>
+      <div class="plan-list">${openGoals.slice(0, 3).map((goal) => `<div class="plan-item"><span class="plan-check" aria-hidden="true">${escapeHtml(goal.icon || "♡")}</span><div class="plan-info"><strong>${escapeHtml(goal.title)}</strong><small>${escapeHtml(goal.date || "No nosso tempo")}</small></div><div class="plan-progress"><div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Number(goal.progress) || 0)}%"></div></div><span class="progress-label">${Number(goal.progress) || 0}% do caminho</span></div></div>`).join("") || '<p class="stat-note">Todos os planos estão completos. Que tal sonhar com o próximo?</p>'}</div>
+    </section>
+    <section class="panel routine-panel"><div class="section-heading"><div><h2>Nosso ritmo esta semana</h2><p>Rituais simples, memórias bonitas.</p></div><button class="text-link" data-view="rotina">Rotina <span aria-hidden="true">→</span></button></div>
+      <div class="routine-list">${state.routines.slice(0, 4).map(routineRow).join("") || '<p class="stat-note">Adicionem um ritual para começar.</p>'}</div>
+      <div class="routine-footer"><span aria-hidden="true">✦</span> Presença também é um jeito de amar.</div>
+    </section>
+  </div>`;
+}
+
+function goalsPage() {
+  return `${pageHeader("Nossos planos", "Sonhos compartilhados, passos possíveis. O ritmo é de vocês.", "Novo plano")}
+    <div class="content-grid">${state.goals.map(goalCard).join("") || '<div class="empty-state"><strong>Todo sonho começa com uma conversa.</strong><p>Adicionem o primeiro plano para construir esse cantinho juntos.</p></div>'}</div>`;
+}
+
+function routinesPage() {
+  return `${pageHeader("Rotina a dois", "Pequenos rituais para cuidar da conexão, no dia a dia.", "Novo ritual")}
+    <div class="routine-page-list">${state.routines.map((routine) => `<article class="panel routine-card">
+      <span class="plan-check" aria-hidden="true">♡</span>
+      <div class="routine-detail"><strong>${escapeHtml(routine.title)}</strong><p>${escapeHtml(routine.description || "Um momento para estarem juntos.")}</p></div>
+      <span class="routine-schedule">${escapeHtml(routine.schedule || "Quando quiserem")}</span>
+    </article>`).join("") || '<div class="empty-state"><strong>Criem um ritual que tenha a cara de vocês.</strong><p>Uma caminhada, um jantar ou só alguns minutos de conversa.</p></div>'}</div>`;
+}
+
+function memoriesPage() {
+  return `${pageHeader("Nossas memórias", "Momentos que merecem um lugar especial para sempre.", "Guardar memória")}
+    <div class="memory-grid">${state.memories.map((memory) => `<article class="panel memory-card"><div class="memory-cover" aria-hidden="true"><span>${escapeHtml(memory.icon || "♡")}</span></div><div class="memory-copy"><h3>${escapeHtml(memory.title)}</h3><p>${escapeHtml(memory.description || "Uma lembrança para guardar.")}</p><p style="margin-top:9px">${escapeHtml(memory.date || "Hoje")}</p></div></article>`).join("") || '<div class="empty-state"><strong>Os momentos especiais merecem ser lembrados.</strong><p>Guardem aqui a primeira memória de vocês.</p></div>'}</div>`;
+}
+
+function financesPage() {
+  const total = state.expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  const leisure = state.expenses.filter((expense) => expense.category === "Lazer").reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  return `${pageHeader("Finanças a dois", "Organização leve para os planos que vocês querem realizar.", "Nova despesa")}
+    <section class="finance-summary">
+      <article class="panel finance-card"><span>Total compartilhado</span><strong>${money(total)}</strong><small>despesas registradas</small></article>
+      <article class="panel finance-card"><span>Momentos de lazer</span><strong>${money(leisure)}</strong><small>um investimento em vocês</small></article>
+      <article class="panel finance-card"><span>Despesas anotadas</span><strong>${state.expenses.length.toString().padStart(2, "0")}</strong><small>tudo no mesmo lugar</small></article>
+    </section>
+    <section class="panel finance-panel"><div class="section-heading"><div><h2>Despesas compartilhadas</h2><p>Transparência e parceria, sem complicação.</p></div></div>
+      <div class="expense-list">${state.expenses.map((expense) => `<div class="expense-row"><span class="expense-icon" aria-hidden="true">${escapeHtml(expense.icon || "↗")}</span><div class="expense-info"><strong>${escapeHtml(expense.title)}</strong><small>${escapeHtml(expense.category)} · ${escapeHtml(expense.date || "Hoje")}</small></div><span class="expense-amount">${money(Number(expense.amount) || 0)}</span></div>`).join("") || '<div class="empty-state"><strong>Um passo de cada vez.</strong><p>Adicionem uma despesa para começar a organizar os planos juntos.</p></div>'}</div>
+    </section>`;
+}
+
+function render() {
+  const pages = { inicio: overview, metas: goalsPage, rotina: routinesPage, memorias: memoriesPage, financas: financesPage };
+  content.innerHTML = pages[activeView]();
+  document.querySelector("#goals-nav-count").textContent = state.goals.filter((goal) => Number(goal.progress) < 100).length;
+  content.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
+  content.querySelectorAll(".add-entry").forEach((button) => button.addEventListener("click", openEntryDialog));
+}
+
+function field(label, name, type, placeholder, options = {}) {
+  const required = options.required !== false ? "required" : "";
+  const maxLength = options.maxLength ? `maxlength="${options.maxLength}"` : "";
+  if (type === "textarea") return `<div class="form-field"><label for="${name}">${label}</label><textarea id="${name}" name="${name}" placeholder="${placeholder}" ${required} ${maxLength}></textarea></div>`;
+  if (type === "select") return `<div class="form-field"><label for="${name}">${label}</label><select id="${name}" name="${name}" ${required}>${options.choices.map((choice) => `<option value="${escapeHtml(choice)}">${escapeHtml(choice)}</option>`).join("")}</select></div>`;
+  return `<div class="form-field"><label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" placeholder="${placeholder}" ${required} ${maxLength} ${options.min !== undefined ? `min="${options.min}"` : ""} ${options.max !== undefined ? `max="${options.max}"` : ""} ${options.step ? `step="${options.step}"` : ""}></div>`;
+}
+
+function openEntryDialog() {
+  const forms = {
+    metas: { title: "Um novo plano para vocês", fields: field("Qual é o plano?", "title", "text", "Ex.: conhecer um lugar novo", { maxLength: 80 }) + field("Um pouquinho sobre ele", "description", "textarea", "O que torna esse plano especial?", { required: false, maxLength: 220 }) + field("Quando gostariam de realizar?", "date", "date", "Sem prazo definido", { required: false }) },
+    rotina: { title: "Um ritual para compartilhar", fields: field("Nome do ritual", "title", "text", "Ex.: café da manhã sem pressa", { maxLength: 80 }) + field("Como vai ser?", "description", "textarea", "Contem um pouquinho sobre esse momento", { required: false, maxLength: 220 }) + field("Quando?", "schedule", "text", "Ex.: todo domingo", { required: false, maxLength: 40 }) },
+    memorias: { title: "Guardar uma memória", fields: field("Que momento foi esse?", "title", "text", "Ex.: nosso passeio favorito", { maxLength: 80 }) + field("Contem essa história", "description", "textarea", "O que vocês querem lembrar?", { required: false, maxLength: 220 }) },
+    financas: { title: "Anotar uma despesa", fields: field("O que vocês compartilharam?", "title", "text", "Ex.: jantar de sábado", { maxLength: 80 }) + field("Valor", "amount", "number", "0,00", { min: "0.01", step: "0.01" }) + field("Categoria", "category", "select", "", { choices: ["Casa", "Lazer", "Contas", "Viagem", "Outro"] }) + field("Observação", "note", "textarea", "Um detalhe para lembrar", { required: false, maxLength: 220 }) },
+    inicio: { title: "Adicionar ao nosso espaço", fields: "" },
+  };
+  const config = forms[activeView];
+  document.querySelector("#dialog-title").textContent = config.title;
+  formFields.innerHTML = config.fields;
+  document.querySelector("#form-error").textContent = "";
+  dialog.showModal();
+  formFields.querySelector("input, textarea, select")?.focus();
+}
+
+async function handleSubmit(event) {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(form).entries());
+  const submitButton = form.querySelector('[type="submit"]');
+  submitButton.disabled = true;
+  document.querySelector("#form-error").textContent = "";
+  try {
+    let path;
+    let body;
+    if (activeView === "metas") {
+      path = "/users/goals";
+      body = { title: values.title.trim(), description: values.description.trim() || null, due_date: values.date ? new Date(`${values.date}T12:00:00`).toISOString() : null };
+    } else if (activeView === "rotina") {
+      path = "/users/routines";
+      body = { title: values.title.trim(), description: values.description.trim() || null, schedule: values.schedule.trim() || null };
+    } else if (activeView === "memorias") {
+      path = "/users/memories";
+      body = { title: values.title.trim(), description: values.description.trim() || null };
+    } else if (activeView === "financas") {
+      const amount = Number(values.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        document.querySelector("#form-error").textContent = "Insiram um valor maior que zero.";
+        return;
+      }
+      path = "/users/expenses";
+      body = { title: values.title.trim(), amount, category: values.category, note: values.note.trim() || null };
+    } else {
+      throw new Error("Não é possível adicionar esse tipo de item nesta tela.");
+    }
+    const created = await apiRequest(path, { method: "POST", body });
+    const collections = { "/users/goals": "goals", "/users/routines": "routines", "/users/memories": "memories", "/users/expenses": "expenses" };
+    const normalized = path === "/users/goals"
+      ? { ...created, progress: created.completed ? 100 : 0, date: displayDate(created.due_date), category: "Nosso plano" }
+      : path === "/users/memories"
+        ? { ...created, date: displayDate(created.created_at) }
+        : path === "/users/expenses"
+          ? { ...created, date: displayDate(created.created_at) }
+          : created;
+    state[collections[path]].unshift(normalized);
+    render();
+    dialog.close();
+    form.reset();
+    showToast("Salvo na API e no espaço de vocês.");
+  } catch (error) {
+    document.querySelector("#form-error").textContent = error.message;
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+document.querySelectorAll(".nav-link, .sync-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
+form.addEventListener("submit", handleSubmit);
+authForm.addEventListener("submit", authenticate);
+profileForm.addEventListener("submit", updateProfile);
+document.querySelector("#login-tab").addEventListener("click", () => setAuthMode("login"));
+document.querySelector("#signup-tab").addEventListener("click", () => setAuthMode("signup"));
+document.querySelector(".dialog-close").addEventListener("click", () => dialog.close());
+document.querySelector(".dialog-cancel").addEventListener("click", () => dialog.close());
+document.querySelector(".profile-close").addEventListener("click", () => profileDialog.close());
+document.querySelector(".profile-cancel").addEventListener("click", () => profileDialog.close());
+dialog.addEventListener("click", (event) => {
+  if (event.target === dialog) dialog.close();
+});
+profileDialog.addEventListener("click", (event) => {
+  if (event.target === profileDialog) profileDialog.close();
+});
+mobileMenu.addEventListener("click", () => {
+  const isOpen = sidebar.classList.toggle("open");
+  mobileOverlay.classList.toggle("show", isOpen);
+  mobileMenu.setAttribute("aria-expanded", String(isOpen));
+});
+mobileOverlay.addEventListener("click", () => {
+  sidebar.classList.remove("open");
+  mobileOverlay.classList.remove("show");
+  mobileMenu.setAttribute("aria-expanded", "false");
+});
+document.querySelector(".notification-button").addEventListener("click", () => showToast("Tudo em dia por aqui. Aproveitem o tempo juntos."));
+document.querySelectorAll(".theme-toggle").forEach((button) => {
+  button.addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  });
+});
+function logout() {
+  profileDialog.close();
+  localStorage.removeItem(TOKEN_KEY);
+  currentUser = null;
+  state = structuredClone(emptyState);
+  sidebar.classList.remove("open");
+  mobileOverlay.classList.remove("show");
+  mobileMenu.setAttribute("aria-expanded", "false");
+  authForm.reset();
+  setAuthMode("login");
+  showAuth("Você saiu da sua conta.");
+}
+
+document.querySelector("#profile-button").addEventListener("click", openProfileDialog);
+document.querySelector("#topbar-profile-button").addEventListener("click", openProfileDialog);
+document.querySelector("#profile-logout").addEventListener("click", logout);
+
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch((error) => {
+      console.error("Não foi possível ativar o modo offline do LoveSync.", error);
+    });
+  });
+}
+
+document.querySelector("#api-url-label").textContent = API_BASE_URL;
+applyTheme(localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light");
+setAuthMode("login");
+const savedToken = localStorage.getItem(TOKEN_KEY);
+if (savedToken) {
+  authScreen.hidden = true;
+  appShell.hidden = false;
+  loadWorkspace().catch((error) => {
+    if (localStorage.getItem(TOKEN_KEY)) {
+      document.querySelector("#connection-status").textContent = "Falha na conexão";
+      content.innerHTML = `<div class="empty-state"><strong>Não foi possível carregar o espaço de vocês.</strong><p>${escapeHtml(error.message)}</p><button class="button button-primary" id="retry-load" type="button">Tentar novamente</button> <button class="button button-quiet" id="retry-logout" type="button">Sair da conta</button></div>`;
+      document.querySelector("#retry-load").addEventListener("click", () => loadWorkspace().catch((retryError) => showToast(retryError.message)));
+      document.querySelector("#retry-logout").addEventListener("click", logout);
+    }
+  });
+} else {
+  showAuth();
+}

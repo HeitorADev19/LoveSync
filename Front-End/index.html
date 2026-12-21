@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fbf8f6" />
+    <meta
+      name="description"
+      content="Um espaço só de vocês: rotina, planos, memórias e vida a dois."
+    />
+    <meta name="api-base-url" content="http://localhost:8000/api/v1" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>LoveSync — juntos, no mesmo ritmo</title>
+  </head>
+  <body>
+    <section class="auth-screen" id="auth-screen" hidden>
+      <a class="brand auth-brand" href="#" aria-label="LoveSync, início">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M16 26s-11-6.7-11-14a6 6 0 0 1 11-3 6 6 0 0 1 11 3c0 7.3-11 14-11 14Z" fill="currentColor" />
+            <path d="M9 16h4l2-4 3 8 2-4h3" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="brand-name">love<span>sync</span></span>
+      </a>
+      <button class="icon-button theme-toggle auth-theme-toggle" type="button" aria-label="Ativar tema escuro" title="Ativar tema escuro">
+        <svg class="theme-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.2 15.1A8.8 8.8 0 0 1 8.9 3.8 8.9 8.9 0 1 0 20.2 15.1Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="theme-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <div class="auth-card">
+        <span class="eyebrow">UM LUGAR SÓ DE VOCÊS</span>
+        <h1 id="auth-title">Que bom ter você por aqui.</h1>
+        <p class="auth-subtitle" id="auth-subtitle">Entre para cuidar dos planos e momentos de vocês.</p>
+        <div class="auth-tabs" role="tablist" aria-label="Acesso à conta">
+          <button class="auth-tab active" id="login-tab" type="button" role="tab" aria-selected="true">Entrar</button>
+          <button class="auth-tab" id="signup-tab" type="button" role="tab" aria-selected="false">Criar conta</button>
+        </div>
+        <form id="auth-form">
+          <div class="form-field" id="name-field" hidden>
+            <label for="full-name">Seu nome</label>
+            <input id="full-name" name="full_name" type="text" autocomplete="name" maxlength="100" placeholder="Como podemos te chamar?" />
+          </div>
+          <div class="form-field" id="couple-field" hidden>
+            <label for="couple-name">Nome do espaço de vocês</label>
+            <input id="couple-name" name="couple_name" type="text" maxlength="100" placeholder="Ex.: Ana & Lucas" />
+          </div>
+          <div class="form-field">
+            <label for="auth-email">E-mail</label>
+            <input id="auth-email" name="email" type="email" autocomplete="email" required maxlength="255" placeholder="voce@email.com" />
+          </div>
+          <div class="form-field">
+            <label for="auth-password">Senha</label>
+            <input id="auth-password" name="password" type="password" autocomplete="current-password" required placeholder="Sua senha" />
+          </div>
+          <p class="auth-error" id="auth-error" role="alert"></p>
+          <button class="button button-primary auth-submit" id="auth-submit" type="submit">Entrar no nosso espaço <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="auth-api-hint">Conectando à API LoveSync em <code id="api-url-label"></code></p>
+      </div>
+      <p class="auth-footer">Um cantinho para cuidar do que importa, juntos.</p>
+    </section>
+
+    <div class="app-shell" id="app-shell" hidden>
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#inicio" aria-label="LoveSync, início">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M16 26s-11-6.7-11-14a6 6 0 0 1 11-3 6 6 0 0 1 11 3c0 7.3-11 14-11 14Z" fill="currentColor" />
+              <path d="M9 16h4l2-4 3 8 2-4h3" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span class="brand-name">love<span>sync</span></span>
+        </a>
+
+        <div class="sidebar-label">SEU ESPAÇO</div>
+        <nav class="main-nav" aria-label="Navegação principal">
+          <button class="nav-link active" data-view="inicio">
+            <span class="nav-icon" aria-hidden="true">⌂</span><span>Visão geral</span>
+          </button>
+          <button class="nav-link" data-view="metas">
+            <span class="nav-icon" aria-hidden="true">◎</span><span>Nossos planos</span>
+            <span class="nav-count" id="goals-nav-count">2</span>
+          </button>
+          <button class="nav-link" data-view="rotina">
+            <span class="nav-icon" aria-hidden="true">▦</span><span>Rotina a dois</span>
+          </button>
+          <button class="nav-link" data-view="memorias">
+            <span class="nav-icon" aria-hidden="true">♡</span><span>Nossas memórias</span>
+          </button>
+          <button class="nav-link" data-view="financas">
+            <span class="nav-icon" aria-hidden="true">↗</span><span>Finanças</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="sync-card">
+            <div class="sync-sparkle" aria-hidden="true">✦</div>
+            <p class="sync-title">Pequenos passos,<br />grandes planos.</p>
+            <p class="sync-copy">Um cantinho para cuidar do que importa.</p>
+            <button class="sync-link" data-view="metas">Ver nossos planos <span aria-hidden="true">→</span></button>
+          </div>
+          <button class="profile-button" id="profile-button" aria-label="Editar perfil">
+            <span class="avatar avatar-ana" id="profile-avatar" aria-hidden="true">?</span>
+            <span class="profile-copy"><strong id="profile-name">Minha conta</strong><small>Editar perfil</small></span>
+            <span class="profile-more" aria-hidden="true">✎</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" aria-label="Abrir menu" aria-expanded="false">
+            <span></span><span></span><span></span>
+          </button>
+          <div class="breadcrumb"><span>Nosso espaço</span><span class="breadcrumb-slash">/</span><strong id="breadcrumb-current">Visão geral</strong></div>
+          <div class="topbar-actions">
+            <span class="sync-status"><span class="status-dot"></span><span id="connection-status">Conectando à API</span></span>
+            <button class="icon-button notification-button" aria-label="Notificações">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              <span class="notification-dot"></span>
+            </button>
+            <button class="icon-button theme-toggle" type="button" aria-label="Ativar tema escuro" title="Ativar tema escuro">
+              <svg class="theme-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.2 15.1A8.8 8.8 0 0 1 8.9 3.8 8.9 8.9 0 1 0 20.2 15.1Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg class="theme-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </button>
+            <button class="topbar-avatar avatar avatar-ana" id="topbar-profile-button" type="button" aria-label="Editar perfil">A</button>
+          </div>
+        </header>
+
+        <div class="page-content" id="page-content" tabindex="-1"></div>
+      </main>
+    </div>
+
+    <div class="mobile-overlay" id="mobile-overlay"></div>
+
+    <dialog class="entry-dialog" id="entry-dialog" aria-labelledby="dialog-title">
+      <form id="entry-form">
+        <div class="dialog-top">
+          <div>
+            <span class="eyebrow">UM NOVO CAPÍTULO</span>
+            <h2 id="dialog-title">Adicionar ao nosso espaço</h2>
+          </div>
+          <button class="icon-button dialog-close" type="button" aria-label="Fechar">×</button>
+        </div>
+        <div id="form-fields"></div>
+        <p class="form-error" id="form-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="button button-quiet dialog-cancel" type="button">Cancelar</button>
+          <button class="button button-primary" type="submit">Salvar no nosso espaço <span aria-hidden="true">→</span></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="entry-dialog profile-dialog" id="profile-dialog" aria-labelledby="profile-dialog-title">
+      <form id="profile-form">
+        <div class="dialog-top">
+          <div>
+            <span class="eyebrow">SUA CONTA LOVESYNC</span>
+            <h2 id="profile-dialog-title">Editar perfil</h2>
+          </div>
+          <button class="icon-button profile-close" type="button" aria-label="Fechar">×</button>
+        </div>
+        <p class="auth-subtitle">Atualize seu nome e e-mail. A inicial do avatar acompanha seu nome.</p>
+        <div class="form-field">
+          <label for="profile-full-name">Nome</label>
+          <input id="profile-full-name" name="full_name" type="text" autocomplete="name" maxlength="255" required />
+        </div>
+        <div class="form-field">
+          <label for="profile-email">E-mail</label>
+          <input id="profile-email" name="email" type="email" autocomplete="email" maxlength="255" required />
+        </div>
+        <p class="form-error" id="profile-error" role="alert"></p>
+        <div class="dialog-actions profile-dialog-actions">
+          <button class="button button-quiet logout-button" id="profile-logout" type="button">Sair da conta</button>
+          <button class="button button-quiet profile-cancel" type="button">Cancelar</button>
+          <button class="button button-primary" type="submit">Salvar alterações</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./app.js" defer></script>
+  </body>
+</html>

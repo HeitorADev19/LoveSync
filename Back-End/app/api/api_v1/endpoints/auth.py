@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_db_session
 from app.core.security import create_access_token, verify_password
 from app.crud import create_couple, create_user, get_user_by_email
-from app.schemas import Token, UserCreate
+from app.schemas import LoginRequest, Token, UserCreate
 
 router = APIRouter()
 
@@ -30,7 +30,7 @@ async def signup(data: UserCreate, db: AsyncSession = Depends(get_db_session)):
 
 
 @router.post("/login", response_model=Token)
-async def login(data: UserCreate, db: AsyncSession = Depends(get_db_session)):
+async def login(data: LoginRequest, db: AsyncSession = Depends(get_db_session)):
     user = await get_user_by_email(db, email=data.email)
     if not user or not verify_password(data.password, user.hashed_password):
         raise HTTPException(

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 
 class Token(BaseModel):
@@ -14,11 +14,21 @@ class TokenPayload(BaseModel):
     exp: Optional[int] = None
 
 
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
 class UserCreate(BaseModel):
     email: EmailStr
     password: str
     full_name: str
     couple_name: str
+
+
+class UserUpdate(BaseModel):
+    email: EmailStr = Field(max_length=255)
+    full_name: str = Field(min_length=1, max_length=255)
 
 
 class UserRead(BaseModel):

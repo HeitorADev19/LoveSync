@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db_session
@@ -11,6 +11,7 @@ from app.crud import (
     list_goals,
     list_memories,
     list_routines,
+    get_user_by_email,
 )
 from app.schemas import (
     ExpenseCreate,
@@ -22,6 +23,7 @@ from app.schemas import (
     RoutineCreate,
     RoutineRead,
     UserRead,
+    UserUpdate,
 )
 from app.db.models import User
 
@@ -30,6 +32,27 @@ router = APIRouter()
 
 @router.get("/me", response_model=UserRead)
 async def read_current_user(current_user: User = Depends(get_current_user)):
+    return current_user
+
+
+@router.patch("/me", response_model=UserRead)
+async def update_current_user(
+    payload: UserUpdate,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    full_name = payload.full_name.strip()
+    if not full_name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Name cannot be empty")
+
+    existing_user = await get_user_by_email(db, email=payload.email)
+    if existing_user and existing_user.id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+
+    current_user.full_name = full_name
+    current_user.email = str(payload.email)
+    await db.commit()
+    await db.refresh(current_user)
     return current_user
 
 
