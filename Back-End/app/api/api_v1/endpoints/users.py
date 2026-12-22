@@ -1,8 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import base64
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import qrcode
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db_session
+from app.core.security import generate_invite_token, hash_invite_token
 from app.crud import (
+    count_couple_members,
     create_expense,
     create_goal,
     create_memory,
@@ -12,12 +20,17 @@ from app.crud import (
     list_memories,
     list_routines,
     get_user_by_email,
+    get_user_by_username,
 )
+from app.db.models import Couple, User
 from app.schemas import (
+    CoupleRead,
     ExpenseCreate,
     ExpenseRead,
     GoalCreate,
     GoalRead,
+    InviteCreateRequest,
+    InviteCreated,
     MemoryCreate,
     MemoryRead,
     RoutineCreate,
@@ -25,7 +38,6 @@ from app.schemas import (
     UserRead,
     UserUpdate,
 )
-from app.db.models import User
 
 router = APIRouter()
 
@@ -49,11 +61,74 @@ async def update_current_user(
     if existing_user and existing_user.id != current_user.id:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
+    if payload.username is not None:
+        existing_username = await get_user_by_username(db, username=payload.username)
+        if existing_username and existing_username.id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already registered")
+        current_user.username = payload.username
+
     current_user.full_name = full_name
     current_user.email = str(payload.email)
     await db.commit()
     await db.refresh(current_user)
     return current_user
+
+
+@router.get("/couple", response_model=CoupleRead)
+async def read_couple(
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    couple = await db.get(Couple, current_user.couple_id)
+    if not couple:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared space not found")
+    return {
+        "id": couple.id,
+        "name": couple.name,
+        "member_count": await count_couple_members(db, couple.id),
+    }
+
+
+@router.post("/invite", response_model=InviteCreated)
+async def create_invite(
+    payload: InviteCreateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    couple = await db.get(Couple, current_user.couple_id)
+    if not couple:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared space not found")
+    if await count_couple_members(db, couple.id) >= 2:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This shared space already has two people")
+
+    token = generate_invite_token()
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    frontend_parts = urlsplit(str(payload.frontend_url))
+    origin = request.headers.get("origin")
+    if origin:
+        origin_parts = urlsplit(origin)
+        if (frontend_parts.scheme, frontend_parts.netloc) != (origin_parts.scheme, origin_parts.netloc):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The invite link must use this app's address")
+    query = dict(parse_qsl(frontend_parts.query, keep_blank_values=True))
+    query["invite"] = token
+    invite_url = urlunsplit(
+        (frontend_parts.scheme, frontend_parts.netloc, frontend_parts.path or "/", urlencode(query), "")
+    )
+    qr_image = qrcode.make(invite_url)
+    qr_buffer = BytesIO()
+    qr_image.save(qr_buffer, format="PNG")
+    qr_data = base64.b64encode(qr_buffer.getvalue()).decode("ascii")
+
+    couple.invite_token_hash = hash_invite_token(token)
+    couple.invite_expires_at = expires_at
+    await db.commit()
+
+    return {
+        "invite_url": invite_url,
+        "qr_code_data_url": f"data:image/png;base64,{qr_data}",
+        "expires_at": expires_at,
+    }
 
 
 @router.post("/memories", response_model=MemoryRead)

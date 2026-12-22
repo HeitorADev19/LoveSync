@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db.models import Couple, User, Memory, Goal, Expense, RoutineItem
 from app.core.security import get_password_hash
@@ -11,6 +11,36 @@ from app.core.security import get_password_hash
 async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:
     result = await db.execute(select(User).where(User.email == email))
     return result.scalars().first()
+
+
+async def get_user_by_username(db: AsyncSession, username: str) -> Optional[User]:
+    result = await db.execute(select(User).where(User.username == username))
+    return result.scalars().first()
+
+
+async def get_user_by_login_identifier(db: AsyncSession, identifier: str) -> Optional[User]:
+    user = await get_user_by_username(db, identifier.lower())
+    if user:
+        return user
+    return await get_user_by_email(db, identifier)
+
+
+async def get_couple_by_invite_hash(db: AsyncSession, token_hash: str) -> Optional[Couple]:
+    result = await db.execute(select(Couple).where(Couple.invite_token_hash == token_hash))
+    return result.scalars().first()
+
+
+async def count_couple_members(db: AsyncSession, couple_id: int) -> int:
+    result = await db.execute(select(func.count(User.id)).where(User.couple_id == couple_id))
+    return result.scalar_one()
+
+
+def is_invite_expired(expires_at: Optional[datetime]) -> bool:
+    if expires_at is None:
+        return True
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    return expires_at <= datetime.now(timezone.utc)
 
 
 async def get_user(db: AsyncSession, user_id: int) -> Optional[User]:
@@ -26,16 +56,27 @@ async def create_couple(db: AsyncSession, name: str) -> Couple:
     return couple
 
 
-async def create_user(db: AsyncSession, email: str, password: str, full_name: str, couple_id: int) -> User:
+async def create_user(
+    db: AsyncSession,
+    email: str,
+    username: str,
+    password: str,
+    full_name: str,
+    couple_id: int,
+    commit: bool = True,
+) -> User:
     user = User(
         email=email,
+        username=username,
         full_name=full_name,
         hashed_password=get_password_hash(password),
         couple_id=couple_id,
     )
     db.add(user)
-    await db.commit()
+    await db.flush()
     await db.refresh(user)
+    if commit:
+        await db.commit()
     return user
 
 

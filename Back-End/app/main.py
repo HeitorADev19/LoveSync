@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
+from sqlalchemy.engine import Connection
 
 from app.api.api_v1.api import api_router
 from app.core.config import settings
@@ -20,6 +22,21 @@ app.add_middleware(
 async def startup_event() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(ensure_auth_columns)
+
+
+def ensure_auth_columns(connection: Connection) -> None:
+    user_columns = {column["name"] for column in inspect(connection).get_columns("users")}
+    if "username" not in user_columns:
+        connection.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(50)"))
+    connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+
+    couple_columns = {column["name"] for column in inspect(connection).get_columns("couples")}
+    if "invite_token_hash" not in couple_columns:
+        connection.execute(text("ALTER TABLE couples ADD COLUMN invite_token_hash VARCHAR(64)"))
+    if "invite_expires_at" not in couple_columns:
+        connection.execute(text("ALTER TABLE couples ADD COLUMN invite_expires_at TIMESTAMP WITH TIME ZONE"))
+    connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_couples_invite_token_hash ON couples (invite_token_hash)"))
 
 app.include_router(api_router, prefix="/api/v1")
 

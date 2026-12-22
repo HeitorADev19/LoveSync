@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import relationship
 
 from app.db.base import Base
@@ -10,6 +10,8 @@ class Couple(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(120), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    invite_token_hash = Column(String(64), unique=True, index=True, nullable=True)
+    invite_expires_at = Column(DateTime(timezone=True), nullable=True)
 
     users = relationship("User", back_populates="couple", cascade="all, delete")
     memories = relationship("Memory", back_populates="couple", cascade="all, delete")
@@ -23,6 +25,7 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(255), unique=True, index=True, nullable=False)
+    username = Column(String(50), nullable=True)
     full_name = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
     is_active = Column(Boolean, default=True)
@@ -30,6 +33,8 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     couple = relationship("Couple", back_populates="users")
+
+    __table_args__ = (Index("ix_users_username", "username", unique=True),)
 
 
 class Memory(Base):

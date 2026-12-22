@@ -33,7 +33,8 @@
         <span class="eyebrow">UM LUGAR SÓ DE VOCÊS</span>
         <h1 id="auth-title">Que bom ter você por aqui.</h1>
         <p class="auth-subtitle" id="auth-subtitle">Entre para cuidar dos planos e momentos de vocês.</p>
-        <div class="auth-tabs" role="tablist" aria-label="Acesso à conta">
+        <p class="auth-invite-message" id="auth-invite-message" role="status" hidden></p>
+        <div class="auth-tabs" id="auth-tabs" role="tablist" aria-label="Acesso à conta">
           <button class="auth-tab active" id="login-tab" type="button" role="tab" aria-selected="true">Entrar</button>
           <button class="auth-tab" id="signup-tab" type="button" role="tab" aria-selected="false">Criar conta</button>
         </div>
@@ -47,14 +48,22 @@
             <input id="couple-name" name="couple_name" type="text" maxlength="100" placeholder="Ex.: Ana & Lucas" />
           </div>
           <div class="form-field">
+            <label id="auth-username-label" for="auth-username">Nome de usuário ou e-mail</label>
+            <input id="auth-username" name="username" type="text" autocomplete="username" required placeholder="Seu nome de usuário" />
+          </div>
+          <div class="form-field" id="email-field" hidden>
             <label for="auth-email">E-mail</label>
-            <input id="auth-email" name="email" type="email" autocomplete="email" required maxlength="255" placeholder="voce@email.com" />
+            <input id="auth-email" name="email" type="email" autocomplete="email" maxlength="255" placeholder="voce@email.com" />
           </div>
           <div class="form-field">
             <label for="auth-password">Senha</label>
-            <input id="auth-password" name="password" type="password" autocomplete="current-password" required placeholder="Sua senha" />
+            <div class="password-input-wrap">
+              <input id="auth-password" name="password" type="password" autocomplete="current-password" required placeholder="Sua senha" />
+              <button class="password-toggle" id="password-toggle" type="button" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
+            </div>
           </div>
           <p class="auth-error" id="auth-error" role="alert"></p>
+          <button class="auth-create-account" id="auth-create-account" type="button" hidden>Ainda não tem cadastro? Criar conta</button>
           <button class="button button-primary auth-submit" id="auth-submit" type="submit">Entrar no nosso espaço <span aria-hidden="true">→</span></button>
         </form>
         <p class="auth-api-hint">Conectando à API LoveSync em <code id="api-url-label"></code></p>
@@ -95,6 +104,11 @@
         </nav>
 
         <div class="sidebar-bottom">
+          <section class="couple-sharing-card" id="couple-sharing-card" hidden aria-label="Espaço compartilhado">
+            <span class="eyebrow">ESPAÇO DE VOCÊS</span>
+            <p id="couple-sharing-status">1 de 2 pessoas</p>
+            <button class="invite-partner-button" id="invite-partner-button" type="button">Convidar a outra pessoa <span aria-hidden="true">→</span></button>
+          </section>
           <div class="sync-card">
             <div class="sync-sparkle" aria-hidden="true">✦</div>
             <p class="sync-title">Pequenos passos,<br />grandes planos.</p>
@@ -153,6 +167,33 @@
       </form>
     </dialog>
 
+    <dialog class="entry-dialog invite-dialog" id="invite-dialog" aria-labelledby="invite-dialog-title">
+      <div class="dialog-top">
+        <div>
+          <span class="eyebrow">UM ESPAÇO COMPARTILHADO</span>
+          <h2 id="invite-dialog-title">Convidar a outra pessoa</h2>
+        </div>
+        <button class="icon-button invite-close" type="button" aria-label="Fechar">×</button>
+      </div>
+      <p class="invite-description">O QR e o link só podem ser usados por uma pessoa, expiram em 24 horas e aceitam apenas uma conta nova. Gerar outro convite invalida o anterior.</p>
+      <p class="form-error" id="invite-error" role="alert"></p>
+      <div class="invite-result" id="invite-result" hidden>
+        <img id="invite-qr" class="invite-qr" alt="QR code para entrar no espaço compartilhado" />
+        <p class="invite-expiration" id="invite-expiration"></p>
+        <label class="invite-link-label" for="invite-url">Link do convite</label>
+        <input id="invite-url" class="invite-url" type="url" readonly />
+        <div class="invite-actions">
+          <button class="button button-quiet" id="copy-invite" type="button">Copiar link</button>
+          <button class="button button-quiet" id="download-invite-qr" type="button">Baixar QR</button>
+          <button class="button button-primary" id="share-invite" type="button">Compartilhar</button>
+        </div>
+      </div>
+      <div class="dialog-actions invite-dialog-actions">
+        <button class="button button-quiet invite-close" type="button">Fechar</button>
+        <button class="button button-primary" id="generate-invite" type="button">Gerar QR de convite <span aria-hidden="true">→</span></button>
+      </div>
+    </dialog>
+
     <dialog class="entry-dialog profile-dialog" id="profile-dialog" aria-labelledby="profile-dialog-title">
       <form id="profile-form">
         <div class="dialog-top">
@@ -162,7 +203,11 @@
           </div>
           <button class="icon-button profile-close" type="button" aria-label="Fechar">×</button>
         </div>
-        <p class="auth-subtitle">Atualize seu nome e e-mail. A inicial do avatar acompanha seu nome.</p>
+        <p class="auth-subtitle">Atualize seu nome de usuário, nome e e-mail. A inicial do avatar acompanha seu nome.</p>
+        <div class="form-field">
+          <label for="profile-username">Nome de usuário</label>
+          <input id="profile-username" name="username" type="text" autocomplete="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9_.\-]+" placeholder="Escolha um nome de usuário" />
+        </div>
         <div class="form-field">
           <label for="profile-full-name">Nome</label>
           <input id="profile-full-name" name="full_name" type="text" autocomplete="name" maxlength="255" required />

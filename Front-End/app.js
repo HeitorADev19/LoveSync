@@ -14,13 +14,16 @@ const viewTitles = {
 let state = structuredClone(emptyState);
 let activeView = "inicio";
 let currentUser = null;
+let currentCouple = null;
 let authMode = "login";
+let pendingInviteToken = null;
 let toastTimeout;
 
 const authScreen = document.querySelector("#auth-screen");
 const appShell = document.querySelector("#app-shell");
 const content = document.querySelector("#page-content");
 const dialog = document.querySelector("#entry-dialog");
+const inviteDialog = document.querySelector("#invite-dialog");
 const form = document.querySelector("#entry-form");
 const formFields = document.querySelector("#form-fields");
 const profileDialog = document.querySelector("#profile-dialog");
@@ -79,7 +82,9 @@ async function apiRequest(path, options = {}) {
     } catch (error) {
       console.error("A API retornou um erro sem uma resposta JSON válida.", error);
     }
-    throw new Error(errorMessage(detail, `A API respondeu com o erro ${response.status}.`));
+    const requestError = new Error(errorMessage(detail, `A API respondeu com o erro ${response.status}.`));
+    requestError.status = response.status;
+    throw requestError;
   }
   if (response.status === 204) return null;
   return response.json();
@@ -117,6 +122,75 @@ function updateProfileDisplay(user) {
   document.querySelector("#topbar-profile-button").setAttribute("aria-label", `Editar perfil de ${displayName}`);
 }
 
+function updateCoupleDisplay(couple) {
+  document.querySelector("#couple-sharing-card").hidden = false;
+  document.querySelector("#couple-sharing-status").textContent = couple.member_count === 2
+    ? "Espaço compartilhado por vocês"
+    : "Só falta convidar uma pessoa";
+  document.querySelector("#invite-partner-button").hidden = couple.member_count >= 2;
+}
+
+function openInviteDialog() {
+  document.querySelector("#invite-error").textContent = "";
+  document.querySelector("#invite-result").hidden = true;
+  document.querySelector("#invite-url").value = "";
+  inviteDialog.showModal();
+}
+
+async function createInvite() {
+  const button = document.querySelector("#generate-invite");
+  button.disabled = true;
+  document.querySelector("#invite-error").textContent = "";
+  try {
+    const frontendUrl = new URL(location.pathname, location.origin);
+    const invite = await apiRequest("/users/invite", {
+      method: "POST",
+      body: { frontend_url: frontendUrl.toString() },
+    });
+    document.querySelector("#invite-qr").src = invite.qr_code_data_url;
+    document.querySelector("#invite-url").value = invite.invite_url;
+    document.querySelector("#invite-expiration").textContent =
+      `Válido até ${new Date(invite.expires_at).toLocaleString("pt-BR")}.`;
+    document.querySelector("#download-invite-qr").dataset.qrCode = invite.qr_code_data_url;
+    document.querySelector("#invite-result").hidden = false;
+  } catch (error) {
+    document.querySelector("#invite-error").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function copyInviteLink() {
+  try {
+    await navigator.clipboard.writeText(document.querySelector("#invite-url").value);
+    showToast("Link do convite copiado.");
+  } catch (error) {
+    document.querySelector("#invite-error").textContent = "Não foi possível copiar. Selecione e copie o link exibido.";
+  }
+}
+
+async function shareInvite() {
+  const inviteUrl = document.querySelector("#invite-url").value;
+  if (!navigator.share) {
+    await copyInviteLink();
+    return;
+  }
+
+  try {
+    const qrResponse = await fetch(document.querySelector("#invite-qr").src);
+    if (!qrResponse.ok) throw new Error("Não foi possível ler o QR code para compartilhar.");
+    const qrFile = new File([await qrResponse.blob()], "convite-lovesync.png", { type: "image/png" });
+    const shareData = navigator.canShare?.({ files: [qrFile] })
+      ? { files: [qrFile], title: "Convite LoveSync", text: "Entre no nosso espaço compartilhado." }
+      : { title: "Convite LoveSync", text: "Entre no nosso espaço compartilhado.", url: inviteUrl };
+    await navigator.share(shareData);
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      document.querySelector("#invite-error").textContent = "Não foi possível compartilhar. Baixe o QR ou copie o link.";
+    }
+  }
+}
+
 function openProfileDialog() {
   if (!currentUser) {
     showToast("Entre na sua conta para editar o perfil.");
@@ -124,6 +198,7 @@ function openProfileDialog() {
   }
   profileForm.elements.full_name.value = currentUser.full_name;
   profileForm.elements.email.value = currentUser.email;
+  profileForm.elements.username.value = currentUser.username || "";
   document.querySelector("#profile-error").textContent = "";
   profileDialog.showModal();
   profileForm.elements.full_name.focus();
@@ -140,6 +215,7 @@ async function updateProfile(event) {
       body: {
         full_name: profileForm.elements.full_name.value.trim(),
         email: profileForm.elements.email.value.trim(),
+        username: profileForm.elements.username.value.trim() || null,
       },
     });
     currentUser = updatedUser;
@@ -174,38 +250,105 @@ function showAuth(message = "") {
 }
 
 function setAuthMode(mode) {
+  const loginIdentifier = document.querySelector("#auth-username").value.trim();
+  const wasLogin = authMode === "login";
   authMode = mode;
   const isSignup = mode === "signup";
+  const isInviteSignup = isSignup && Boolean(pendingInviteToken);
+  if (isSignup && wasLogin) {
+    if (loginIdentifier.includes("@")) {
+      document.querySelector("#auth-email").value = loginIdentifier;
+      document.querySelector("#auth-username").value = "";
+    } else {
+      document.querySelector("#auth-username").value = loginIdentifier;
+    }
+  }
+  document.querySelector("#auth-tabs").hidden = Boolean(pendingInviteToken);
   document.querySelector("#login-tab").classList.toggle("active", !isSignup);
   document.querySelector("#signup-tab").classList.toggle("active", isSignup);
   document.querySelector("#login-tab").setAttribute("aria-selected", String(!isSignup));
   document.querySelector("#signup-tab").setAttribute("aria-selected", String(isSignup));
   document.querySelector("#name-field").hidden = !isSignup;
-  document.querySelector("#couple-field").hidden = !isSignup;
+  document.querySelector("#couple-field").hidden = !isSignup || isInviteSignup;
+  document.querySelector("#email-field").hidden = !isSignup;
   document.querySelector("#full-name").required = isSignup;
-  document.querySelector("#couple-name").required = isSignup;
-  document.querySelector("#auth-title").textContent = isSignup ? "Vamos criar o espaço de vocês." : "Que bom ter você por aqui.";
-  document.querySelector("#auth-subtitle").textContent = isSignup
-    ? "Crie sua conta e comece a organizar a vida a dois."
-    : "Entre para cuidar dos planos e momentos de vocês.";
+  document.querySelector("#couple-name").required = isSignup && !isInviteSignup;
+  document.querySelector("#auth-email").required = isSignup;
+  document.querySelector("#auth-email").disabled = !isSignup;
+  const usernameInput = document.querySelector("#auth-username");
+  document.querySelector("#auth-username-label").textContent = isSignup ? "Nome de usuário" : "Nome de usuário ou e-mail";
+  usernameInput.placeholder = isSignup ? "Escolha um nome de usuário" : "Seu nome de usuário";
+  usernameInput.minLength = isSignup ? 3 : 1;
+  usernameInput.maxLength = isSignup ? 50 : 255;
+  if (isSignup) usernameInput.pattern = "[A-Za-z0-9_.\\-]+";
+  else usernameInput.removeAttribute("pattern");
+  document.querySelector("#auth-title").textContent = isInviteSignup
+    ? "Aceite o convite para entrar no espaço."
+    : isSignup ? "Vamos criar o espaço de vocês." : "Que bom ter você por aqui.";
+  document.querySelector("#auth-subtitle").textContent = isInviteSignup
+    ? "Crie uma nova conta para compartilhar rotinas e planos."
+    : isSignup ? "Crie sua conta e comece a organizar a vida a dois." : "Entre para cuidar dos planos e momentos de vocês.";
   document.querySelector("#auth-submit").innerHTML = isSignup
     ? 'Criar meu espaço <span aria-hidden="true">→</span>'
     : 'Entrar no nosso espaço <span aria-hidden="true">→</span>';
   document.querySelector("#auth-password").autocomplete = isSignup ? "new-password" : "current-password";
+  document.querySelector("#auth-password").type = "password";
+  document.querySelector("#password-toggle").textContent = "Mostrar";
+  document.querySelector("#password-toggle").setAttribute("aria-label", "Mostrar senha");
+  document.querySelector("#password-toggle").setAttribute("aria-pressed", "false");
   document.querySelector("#auth-error").textContent = "";
+  document.querySelector("#auth-create-account").hidden = true;
+}
+
+async function initializeApp() {
+  const inviteToken = new URLSearchParams(location.search).get("invite");
+  if (inviteToken) {
+    showAuth("Validando o convite...");
+    try {
+      const invite = await apiRequest(`/auth/invites/${encodeURIComponent(inviteToken)}`);
+      pendingInviteToken = inviteToken;
+      setAuthMode("signup");
+      document.querySelector("#auth-invite-message").textContent =
+        `Você foi convidado para compartilhar o espaço "${invite.couple_name}".`;
+      document.querySelector("#auth-invite-message").hidden = false;
+      showAuth();
+    } catch (error) {
+      showAuth(`Não foi possível validar este convite: ${error.message}`);
+    }
+    return;
+  }
+
+  const savedToken = localStorage.getItem(TOKEN_KEY);
+  if (!savedToken) {
+    showAuth();
+    return;
+  }
+
+  authScreen.hidden = true;
+  appShell.hidden = false;
+  loadWorkspace().catch((error) => {
+    if (localStorage.getItem(TOKEN_KEY)) {
+      document.querySelector("#connection-status").textContent = "Falha na conexão";
+      content.innerHTML = `<div class="empty-state"><strong>Não foi possível carregar o espaço de vocês.</strong><p>${escapeHtml(error.message)}</p><button class="button button-primary" id="retry-load" type="button">Tentar novamente</button> <button class="button button-quiet" id="retry-logout" type="button">Sair da conta</button></div>`;
+      document.querySelector("#retry-load").addEventListener("click", () => loadWorkspace().catch((retryError) => showToast(retryError.message)));
+      document.querySelector("#retry-logout").addEventListener("click", logout);
+    }
+  });
 }
 
 async function loadWorkspace() {
   document.querySelector("#connection-status").textContent = "Carregando dados";
   content.innerHTML = '<div class="empty-state"><strong>Buscando o espaço de vocês...</strong><p>Carregando os dados salvos na API.</p></div>';
-  const [user, goals, routines, memories, expenses] = await Promise.all([
+  const [user, couple, goals, routines, memories, expenses] = await Promise.all([
     apiRequest("/users/me"),
+    apiRequest("/users/couple"),
     apiRequest("/users/goals"),
     apiRequest("/users/routines"),
     apiRequest("/users/memories"),
     apiRequest("/users/expenses"),
   ]);
   currentUser = user;
+  currentCouple = couple;
   state = {
     goals: goals.map((goal) => ({
       ...goal,
@@ -218,6 +361,7 @@ async function loadWorkspace() {
     expenses: expenses.map((expense) => ({ ...expense, date: displayDate(expense.created_at) })),
   };
   updateProfileDisplay(user);
+  updateCoupleDisplay(couple);
   document.querySelector("#connection-status").textContent = "API conectada";
   authScreen.hidden = true;
   appShell.hidden = false;
@@ -234,13 +378,29 @@ async function authenticate(event) {
   try {
     const endpoint = authMode === "signup" ? "/auth/signup" : "/auth/login";
     const payload = authMode === "signup"
-      ? { email: values.email, password: values.password, full_name: values.full_name.trim(), couple_name: values.couple_name.trim() }
-      : { email: values.email, password: values.password };
+      ? {
+          email: values.email,
+          username: values.username.trim(),
+          password: values.password,
+          full_name: values.full_name.trim(),
+          ...(pendingInviteToken
+            ? { invite_token: pendingInviteToken }
+            : { couple_name: values.couple_name.trim() }),
+        }
+      : { username: values.username.trim(), password: values.password };
     const result = await apiRequest(endpoint, { method: "POST", body: payload });
     localStorage.setItem(TOKEN_KEY, result.access_token);
+    if (pendingInviteToken) {
+      pendingInviteToken = null;
+      history.replaceState(null, "", location.pathname);
+    }
     await loadWorkspace();
   } catch (error) {
-    document.querySelector("#auth-error").textContent = error.message;
+    const invalidLogin = authMode === "login" && error.status === 401;
+    document.querySelector("#auth-error").textContent = invalidLogin
+      ? "Não foi possível entrar. Confira seus dados ou crie uma conta se ainda não fez cadastro."
+      : error.message;
+    document.querySelector("#auth-create-account").hidden = !invalidLogin;
     button.innerHTML = authMode === "signup"
       ? 'Criar meu espaço <span aria-hidden="true">→</span>'
       : 'Entrar no nosso espaço <span aria-hidden="true">→</span>';
@@ -440,12 +600,37 @@ authForm.addEventListener("submit", authenticate);
 profileForm.addEventListener("submit", updateProfile);
 document.querySelector("#login-tab").addEventListener("click", () => setAuthMode("login"));
 document.querySelector("#signup-tab").addEventListener("click", () => setAuthMode("signup"));
+document.querySelector("#auth-create-account").addEventListener("click", () => setAuthMode("signup"));
+document.querySelector("#invite-partner-button").addEventListener("click", openInviteDialog);
+document.querySelector("#generate-invite").addEventListener("click", createInvite);
+document.querySelector("#copy-invite").addEventListener("click", copyInviteLink);
+document.querySelector("#share-invite").addEventListener("click", shareInvite);
+document.querySelector("#download-invite-qr").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = document.querySelector("#download-invite-qr").dataset.qrCode;
+  link.download = "convite-lovesync.png";
+  link.click();
+});
+document.querySelector("#password-toggle").addEventListener("click", () => {
+  const passwordInput = document.querySelector("#auth-password");
+  const isVisible = passwordInput.type === "text";
+  passwordInput.type = isVisible ? "password" : "text";
+  const label = isVisible ? "Mostrar senha" : "Ocultar senha";
+  const button = document.querySelector("#password-toggle");
+  button.textContent = isVisible ? "Mostrar" : "Ocultar";
+  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-pressed", String(!isVisible));
+});
 document.querySelector(".dialog-close").addEventListener("click", () => dialog.close());
 document.querySelector(".dialog-cancel").addEventListener("click", () => dialog.close());
 document.querySelector(".profile-close").addEventListener("click", () => profileDialog.close());
 document.querySelector(".profile-cancel").addEventListener("click", () => profileDialog.close());
+document.querySelectorAll(".invite-close").forEach((button) => button.addEventListener("click", () => inviteDialog.close()));
 dialog.addEventListener("click", (event) => {
   if (event.target === dialog) dialog.close();
+});
+inviteDialog.addEventListener("click", (event) => {
+  if (event.target === inviteDialog) inviteDialog.close();
 });
 profileDialog.addEventListener("click", (event) => {
   if (event.target === profileDialog) profileDialog.close();
@@ -470,6 +655,7 @@ function logout() {
   profileDialog.close();
   localStorage.removeItem(TOKEN_KEY);
   currentUser = null;
+  currentCouple = null;
   state = structuredClone(emptyState);
   sidebar.classList.remove("open");
   mobileOverlay.classList.remove("show");
@@ -494,18 +680,4 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 document.querySelector("#api-url-label").textContent = API_BASE_URL;
 applyTheme(localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light");
 setAuthMode("login");
-const savedToken = localStorage.getItem(TOKEN_KEY);
-if (savedToken) {
-  authScreen.hidden = true;
-  appShell.hidden = false;
-  loadWorkspace().catch((error) => {
-    if (localStorage.getItem(TOKEN_KEY)) {
-      document.querySelector("#connection-status").textContent = "Falha na conexão";
-      content.innerHTML = `<div class="empty-state"><strong>Não foi possível carregar o espaço de vocês.</strong><p>${escapeHtml(error.message)}</p><button class="button button-primary" id="retry-load" type="button">Tentar novamente</button> <button class="button button-quiet" id="retry-logout" type="button">Sair da conta</button></div>`;
-      document.querySelector("#retry-load").addEventListener("click", () => loadWorkspace().catch((retryError) => showToast(retryError.message)));
-      document.querySelector("#retry-logout").addEventListener("click", logout);
-    }
-  });
-} else {
-  showAuth();
-}
+initializeApp();

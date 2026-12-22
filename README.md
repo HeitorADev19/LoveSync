@@ -1,6 +1,6 @@
 # LoveSync
 
-O LoveSync é uma plataforma desenvolvida para ajudar casais a organizarem sua rotina, finanças, metas e memórias em um único lugar.
+O LoveSync é uma plataforma para duas pessoas compartilharem rotinas, metas, memórias e finanças em um único espaço.
 
 Projeto full stack focado em autenticação JWT, WebSocket, upload de arquivos, dashboard e integração entre usuários.
 
@@ -21,10 +21,10 @@ Projeto full stack focado em autenticação JWT, WebSocket, upload de arquivos, 
 
 ## Interface PWA
 
-O frontend PWA fica em `Front-End/` e se conecta à API FastAPI para autenticação, perfil, planos, rotina, memórias e despesas. Os dados são carregados e salvos pela API. O cadastro cria um usuário e um novo espaço de casal; o backend ainda não oferece convite para adicionar o segundo parceiro. A API também não oferece atualização de planos ou conclusão de rituais; esses controles não são simulados pela interface.
+O frontend PWA fica em `Front-End/` e se conecta à API FastAPI para autenticação, perfil, planos, rotina, memórias e despesas. Os dados são carregados e salvos pela API. Uma pessoa pode convidar outra para compartilhar o mesmo espaço usando um QR code ou link de uso único. O convite expira em 24 horas, só aceita uma conta nova e deixa os dados do casal compartilhados. Contas já existentes não são movidas nem mescladas. A API ainda não oferece atualização de planos ou conclusão de rituais; esses controles não são simulados pela interface.
 
 A interface oferece temas claro e escuro; a preferência fica salva no navegador.
-O perfil permite atualizar nome e e-mail; os avatares exibem as iniciais do nome.
+O perfil permite atualizar nome de usuário, nome e e-mail; os avatares exibem as iniciais do nome. Novas contas entram com nome de usuário; contas anteriores ainda podem usar o e-mail até definirem um nome de usuário no perfil. O campo de senha permite mostrar ou ocultar o conteúdo.
 
 Por padrão, o frontend usa `http://localhost:8000/api/v1`. Para outro endereço, atualize a meta `api-base-url` em `Front-End/index.html`. Para testar localmente, abra dois terminais na raiz do repositório.
 
@@ -59,6 +59,23 @@ python -m uvicorn app.main:app --app-dir Back-End --reload --reload-dir Back-End
 ```
 
 Abra `http://localhost:4173` no navegador e crie uma conta ou entre com uma conta existente. Para instalar a PWA, use um navegador compatível em `localhost` ou HTTPS. O token de acesso fica no armazenamento local do navegador; os dados do casal ficam no banco de dados do backend. A chave de exemplo serve apenas para desenvolvimento local.
+
+Depois do cadastro, use **Convidar a outra pessoa** no menu lateral para gerar o QR code. A outra pessoa deve escanear o QR ou abrir o link e criar uma conta nova; assim, os dois usuários passam a ver os dados do mesmo espaço. Gerar um novo convite invalida o anterior. Para convidar outro dispositivo na rede local, abra o frontend pelo endereço IP do computador (não por `localhost`) e configure a API conforme as instruções abaixo.
+
+O gerador de QR code roda localmente na API; a dependência `qrcode[pil]` é instalada pelo comando de dependências acima. Não é necessário enviar o link para um serviço externo para criar a imagem.
+
+### Consultar o banco de dados
+
+No modo local descrito acima, a API usa SQLite no arquivo `Back-End/lovesync-local.db`. Abra esse arquivo com o [DB Browser for SQLite](https://sqlitebrowser.org/), escolha **Open Database** e navegue pela aba **Browse Data** para ver as tabelas. Na aba **Execute SQL**, por exemplo, consulte usuários e espaços:
+
+```sql
+SELECT id, username, full_name, email, couple_id FROM users;
+SELECT id, name, created_at FROM couples;
+```
+
+O SQLite é criado automaticamente quando a API inicia. Se você configurou outro `DATABASE_URL`, confira esse valor para localizar o arquivo efetivamente usado. As senhas são armazenadas como hashes, não como texto legível.
+
+Ao usar `Back-End/docker-compose.yml`, o banco é PostgreSQL, não SQLite. Conecte-se com uma ferramenta como DBeaver ou pgAdmin usando `localhost:5432`; o nome do banco e as credenciais são os definidos em `Back-End/.env` ou os valores padrão no `docker-compose.yml`.
 
 ### Acessar pelo celular na mesma rede Wi-Fi
 
