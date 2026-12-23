@@ -35,6 +35,13 @@ async def count_couple_members(db: AsyncSession, couple_id: int) -> int:
     return result.scalar_one()
 
 
+async def get_couple_display_name(db: AsyncSession, couple_id: int) -> str:
+    result = await db.execute(
+        select(User.full_name).where(User.couple_id == couple_id).order_by(User.id)
+    )
+    return " & ".join(name.strip() for name in result.scalars().all() if name.strip())
+
+
 def is_invite_expired(expires_at: Optional[datetime]) -> bool:
     if expires_at is None:
         return True

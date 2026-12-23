@@ -21,7 +21,7 @@ Projeto full stack focado em autenticação JWT, WebSocket, upload de arquivos, 
 
 ## Interface PWA
 
-O frontend PWA fica em `Front-End/` e se conecta à API FastAPI para autenticação, perfil, planos, rotina, memórias e despesas. Os dados são carregados e salvos pela API. Uma pessoa pode convidar outra para compartilhar o mesmo espaço usando um QR code ou link de uso único. O convite expira em 24 horas, só aceita uma conta nova e deixa os dados do casal compartilhados. Contas já existentes não são movidas nem mescladas. A API ainda não oferece atualização de planos ou conclusão de rituais; esses controles não são simulados pela interface.
+O frontend PWA fica em `Front-End/` e se conecta à API FastAPI para autenticação, perfil, planos, rotina, memórias e despesas. Os dados são carregados e salvos pela API. O nome do espaço é formado automaticamente pelos nomes dos membros, separados por `&`. Uma pessoa pode convidar outra para compartilhar o mesmo espaço usando um QR code ou link de uso único. O convite expira em 24 horas, só aceita uma conta nova e deixa os dados do casal compartilhados. Contas já existentes não são movidas nem mescladas. A API ainda não oferece atualização de planos ou conclusão de rituais; esses controles não são simulados pela interface.
 
 A interface oferece temas claro e escuro; a preferência fica salva no navegador.
 O perfil permite atualizar nome de usuário, nome e e-mail; os avatares exibem as iniciais do nome. Novas contas entram com nome de usuário; contas anteriores ainda podem usar o e-mail até definirem um nome de usuário no perfil. O campo de senha permite mostrar ou ocultar o conteúdo.
@@ -47,14 +47,6 @@ No PowerShell, mantenha `-m` entre `python` e `uvicorn`. `--app-dir Back-End` ap
 ```powershell
 $env:DATABASE_URL = "sqlite+aiosqlite:///./Back-End/lovesync-local.db"
 $env:JWT_SECRET_KEY = "local-development-secret-change-me"
-python -m uvicorn app.main:app --app-dir Back-End --reload --reload-dir Back-End --port 8000
-```
-
-Se o terminal for o CMD do Windows (prompt começando com `C:\...>`), use `set` para configurar as variáveis e execute o comando completo, incluindo `app.main:app`:
-
-```bat
-set DATABASE_URL=sqlite+aiosqlite:///./Back-End/lovesync-local.db
-set JWT_SECRET_KEY=local-development-secret-change-me
 python -m uvicorn app.main:app --app-dir Back-End --reload --reload-dir Back-End --port 8000
 ```
 
@@ -90,12 +82,22 @@ Ao usar `Back-End/docker-compose.yml`, o banco é PostgreSQL, não SQLite. Conec
 4. Inicie o backend com `--host 0.0.0.0`:
 
    ```powershell
+   $env:DATABASE_URL = "sqlite+aiosqlite:///./Back-End/lovesync-local.db"
+   $env:JWT_SECRET_KEY = "local-development-secret-change-me"
    python -m uvicorn app.main:app --app-dir Back-End --host 0.0.0.0 --reload --reload-dir Back-End --port 8000
    ```
 
 5. Se o Windows Firewall perguntar, permita o acesso em redes privadas. No celular, conectado à mesma rede Wi-Fi, abra `http://IP-DO-COMPUTADOR:4173`.
-
+`http://192.168.15.4:4173`
 Esse acesso pela rede local serve para testar a interface, mas HTTP com endereço IP não permite instalar uma PWA com service worker. Para instalar no celular, publique o frontend e a API em endereços HTTPS e atualize `api-base-url` com o endereço HTTPS da API.
+
+### Publicar no GitHub Pages
+
+O workflow `.github/workflows/deploy-pages.yml` publica automaticamente o conteúdo de `Front-End/` no GitHub Pages quando há push para `main` ou quando o workflow é iniciado manualmente. Os arquivos `index.html`, `manifest.webmanifest`, `sw.js` e os ícones ficam juntos na raiz publicada; os caminhos relativos permitem que o site funcione no endereço do repositório, inclusive no subcaminho `/LoveSync/`.
+
+No GitHub, abra **Settings → Pages** e selecione **GitHub Actions** como fonte de publicação. Para habilitar login e dados, primeiro publique o backend FastAPI em um serviço com HTTPS e crie a variável de repositório `LOVESYNC_API_BASE_URL` em **Settings → Secrets and variables → Actions → Variables**, com o endereço completo da API, por exemplo `https://api.seudominio.com/api/v1`. O workflow injeta esse endereço no site. Sem essa variável, o frontend ainda é publicado, mas a API permanece desativada e o login não funciona.
+
+O GitHub Pages hospeda somente arquivos estáticos; ele não executa o FastAPI nem guarda o banco de dados. Mantenha `JWT_SECRET_KEY` e as credenciais do banco somente nas variáveis de ambiente do serviço que hospedar o backend. Depois de configurar o Pages e a API, faça push para `main` ou execute **Deploy LoveSync to GitHub Pages** na aba **Actions**.
 
 ## 📝 Licença
 

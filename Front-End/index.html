@@ -8,8 +8,9 @@
       name="description"
       content="Um espaço só de vocês: rotina, planos, memórias e vida a dois."
     />
-    <meta name="api-base-url" content="http://localhost:8000/api/v1" />
+    <meta name="api-base-url" content="http://192.168.15.4:8000/api/v1" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="./styles.css" />
     <title>LoveSync — juntos, no mesmo ritmo</title>
@@ -42,10 +43,6 @@
           <div class="form-field" id="name-field" hidden>
             <label for="full-name">Seu nome</label>
             <input id="full-name" name="full_name" type="text" autocomplete="name" maxlength="100" placeholder="Como podemos te chamar?" />
-          </div>
-          <div class="form-field" id="couple-field" hidden>
-            <label for="couple-name">Nome do espaço de vocês</label>
-            <input id="couple-name" name="couple_name" type="text" maxlength="100" placeholder="Ex.: Ana & Lucas" />
           </div>
           <div class="form-field">
             <label id="auth-username-label" for="auth-username">Nome de usuário ou e-mail</label>

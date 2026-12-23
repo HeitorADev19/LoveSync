@@ -1,6 +1,6 @@
 const TOKEN_KEY = "lovesync-access-token";
 const THEME_KEY = "lovesync-theme";
-const API_BASE_URL = document.querySelector('meta[name="api-base-url"]').content.replace(/\/+$/, "");
+const API_BASE_URL = document.querySelector('meta[name="api-base-url"]').content.trim().replace(/\/+$/, "");
 const emptyState = { goals: [], routines: [], memories: [], expenses: [] };
 
 const viewTitles = {
@@ -52,6 +52,10 @@ function errorMessage(detail, fallback) {
 }
 
 async function apiRequest(path, options = {}) {
+  if (!API_BASE_URL) {
+    throw new Error("A API não foi configurada para esta publicação. Defina a variável LOVESYNC_API_BASE_URL no GitHub e publique novamente.");
+  }
+
   const token = localStorage.getItem(TOKEN_KEY);
   const headers = new Headers(options.headers || {});
   headers.set("Accept", "application/json");
@@ -102,8 +106,11 @@ function displayDate(value) {
     : new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", year: "numeric" }).format(date);
 }
 
-function currentDate() {
-  return new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+function currentDate(compact = false) {
+  const options = compact
+    ? { day: "numeric", month: "short" }
+    : { weekday: "long", day: "numeric", month: "long" };
+  return new Intl.DateTimeFormat("pt-BR", options).format(new Date());
 }
 
 function showToast(message) {
@@ -246,7 +253,7 @@ function showAuth(message = "") {
   appShell.hidden = true;
   authScreen.hidden = false;
   document.querySelector("#auth-error").textContent = message;
-  document.querySelector("#api-url-label").textContent = API_BASE_URL;
+  document.querySelector("#api-url-label").textContent = API_BASE_URL || "não configurada";
 }
 
 function setAuthMode(mode) {
@@ -269,10 +276,8 @@ function setAuthMode(mode) {
   document.querySelector("#login-tab").setAttribute("aria-selected", String(!isSignup));
   document.querySelector("#signup-tab").setAttribute("aria-selected", String(isSignup));
   document.querySelector("#name-field").hidden = !isSignup;
-  document.querySelector("#couple-field").hidden = !isSignup || isInviteSignup;
   document.querySelector("#email-field").hidden = !isSignup;
   document.querySelector("#full-name").required = isSignup;
-  document.querySelector("#couple-name").required = isSignup && !isInviteSignup;
   document.querySelector("#auth-email").required = isSignup;
   document.querySelector("#auth-email").disabled = !isSignup;
   const usernameInput = document.querySelector("#auth-username");
@@ -383,9 +388,7 @@ async function authenticate(event) {
           username: values.username.trim(),
           password: values.password,
           full_name: values.full_name.trim(),
-          ...(pendingInviteToken
-            ? { invite_token: pendingInviteToken }
-            : { couple_name: values.couple_name.trim() }),
+          ...(pendingInviteToken ? { invite_token: pendingInviteToken } : {}),
         }
       : { username: values.username.trim(), password: values.password };
     const result = await apiRequest(endpoint, { method: "POST", body: payload });
@@ -456,7 +459,7 @@ function overview() {
   const firstName = (currentUser?.full_name || "Olá").trim().split(/\s+/)[0];
   return `<div class="welcome-row">
     <div><span class="eyebrow">UM LUGAR SÓ DE VOCÊS</span><h1>Olá, ${escapeHtml(firstName)} <span aria-hidden="true">☀</span></h1><p>Que bom ter você por aqui. <span>Um dia de cada vez.</span></p></div>
-    <div class="date-pill"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 3v4M16.5 3v4M4 9.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>${escapeHtml(currentDate())}</div>
+    <div class="date-pill"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 3v4M16.5 3v4M4 9.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="date-full">${escapeHtml(currentDate())}</span><span class="date-compact">${escapeHtml(currentDate(true))}</span></div>
   </div>
   <section class="hero-card">
     <div class="hero-copy"><span class="eyebrow">UM LUGAR SÓ DE VOCÊS</span><h2>As melhores coisas<br />a gente constrói junto.</h2><p>Planos, pequenos rituais e lembranças para guardar.</p><button class="button button-primary hero-button" data-view="metas">Explorar nosso espaço <span aria-hidden="true">→</span></button></div>
@@ -677,7 +680,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   });
 }
 
-document.querySelector("#api-url-label").textContent = API_BASE_URL;
+document.querySelector("#api-url-label").textContent = API_BASE_URL || "não configurada";
 applyTheme(localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light");
 setAuthMode("login");
 initializeApp();

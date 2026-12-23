@@ -109,6 +109,7 @@ h1, h2, h3 { font-family: Manrope, "DM Sans", sans-serif; }
 .welcome-row p span { color: #c98276; }
 .date-pill { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid #eee7e3; border-radius: 9px; background: #fff; color: #766d69; font-size: 10px; }
 .date-pill svg { width: 14px; height: 14px; color: var(--rose); }
+.date-compact { display: none; }
 
 .hero-card { position: relative; display: flex; min-height: 185px; align-items: center; justify-content: space-between; overflow: hidden; padding: 28px 36px; border-radius: 16px; background: linear-gradient(112deg, #f1dfd8 0%, #f7e9e3 48%, #f5e8e3 100%); }
 .hero-card::before, .hero-card::after { position: absolute; width: 210px; height: 210px; border: 1px solid rgb(206 118 110 / 11%); border-radius: 50%; content: ""; }
@@ -404,17 +405,24 @@ h1, h2, h3 { font-family: Manrope, "DM Sans", sans-serif; }
 @media (max-width: 620px) {
   .auth-card { padding: 24px 20px; }
   .profile-dialog-actions .logout-button { flex-basis: 100%; }
-  .topbar { height: 59px; padding: 0 16px; }
-  .breadcrumb { gap: 7px; font-size: 10px; }
+  .topbar { height: 68px; gap: 10px; padding: 0 12px; }
+  .mobile-menu { width: 44px; height: 44px; flex: 0 0 44px; }
+  .breadcrumb { min-width: 0; flex: 1; gap: 7px; overflow: hidden; font-size: 10px; }
   .breadcrumb > span:first-child, .breadcrumb-slash { display: none; }
-  .topbar-actions { gap: 7px; }
+  .breadcrumb strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-actions { flex: 0 0 auto; gap: 8px; }
+  .topbar-actions .icon-button { width: 44px; height: 44px; flex: 0 0 44px; }
+  .topbar-actions .icon-button svg { width: 20px; height: 20px; }
+  .topbar-avatar { width: 44px; height: 44px; flex: 0 0 44px; }
   .sync-status { display: none; }
   .page-content { padding: 27px 16px 38px; }
   .welcome-row { align-items: flex-start; margin-bottom: 19px; }
   .welcome-row h1 { font-size: 25px; }
   .welcome-row p { max-width: 250px; font-size: 10px; line-height: 1.5; }
-  .date-pill { margin-top: 5px; padding: 8px; font-size: 0; }
-  .date-pill svg { width: 16px; height: 16px; }
+  .date-pill { flex: 0 0 auto; gap: 6px; margin-top: 5px; padding: 8px 9px; font-size: 10px; white-space: nowrap; }
+  .date-pill svg { width: 16px; height: 16px; flex: 0 0 auto; }
+  .date-full { display: none; }
+  .date-compact { display: inline; }
   .hero-card { min-height: 169px; padding: 22px 19px; }
   .hero-copy { max-width: 68%; }
   .hero-copy h2 { font-size: 17px; }

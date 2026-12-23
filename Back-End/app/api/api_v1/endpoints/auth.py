@@ -11,6 +11,7 @@ from app.crud import (
     create_couple,
     create_user,
     get_couple_by_invite_hash,
+    get_couple_display_name,
     get_user_by_email,
     get_user_by_login_identifier,
     get_user_by_username,
@@ -24,6 +25,10 @@ router = APIRouter()
 
 @router.post("/signup", response_model=Token)
 async def signup(data: UserCreate, db: AsyncSession = Depends(get_db_session)):
+    full_name = data.full_name.strip()
+    if not full_name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Name cannot be empty")
+
     existing_user = await get_user_by_email(db, email=data.email)
     if existing_user:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
@@ -48,20 +53,19 @@ async def signup(data: UserCreate, db: AsyncSession = Depends(get_db_session)):
         if claimed_invite.rowcount != 1:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This invitation has already been used")
     else:
-        if data.couple_name is None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A couple name is required")
-        couple = await create_couple(db, name=data.couple_name)
+        couple = await create_couple(db, name=full_name)
 
     user = await create_user(
         db,
         email=data.email,
         username=data.username,
         password=data.password,
-        full_name=data.full_name,
+        full_name=full_name,
         couple_id=couple.id,
         commit=invite_hash is None,
     )
     if invite_hash is not None:
+        couple.name = await get_couple_display_name(db, couple.id)
         await db.commit()
     access_token = create_access_token(subject=str(user.id), expires_delta=timedelta(minutes=60))
     return {"access_token": access_token, "token_type": "bearer"}
@@ -81,7 +85,10 @@ async def read_invite(token: str, db: AsyncSession = Depends(get_db_session)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This invitation is invalid or expired")
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
-    return {"couple_name": couple.name, "expires_at": expires_at}
+    return {
+        "couple_name": await get_couple_display_name(db, couple.id) or couple.name,
+        "expires_at": expires_at,
+    }
 
 
 @router.post("/login", response_model=Token)

@@ -8,7 +8,7 @@ class Couple(Base):
     __tablename__ = "couples"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(120), nullable=False, index=True)
+    name = Column(String(513), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     invite_token_hash = Column(String(64), unique=True, index=True, nullable=True)
     invite_expires_at = Column(DateTime(timezone=True), nullable=True)

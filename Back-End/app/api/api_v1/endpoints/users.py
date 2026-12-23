@@ -11,6 +11,7 @@ from app.api.deps import get_current_user, get_db_session
 from app.core.security import generate_invite_token, hash_invite_token
 from app.crud import (
     count_couple_members,
+    get_couple_display_name,
     create_expense,
     create_goal,
     create_memory,
@@ -69,6 +70,9 @@ async def update_current_user(
 
     current_user.full_name = full_name
     current_user.email = str(payload.email)
+    couple = await db.get(Couple, current_user.couple_id)
+    if couple:
+        couple.name = await get_couple_display_name(db, couple.id) or full_name
     await db.commit()
     await db.refresh(current_user)
     return current_user
@@ -84,7 +88,7 @@ async def read_couple(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared space not found")
     return {
         "id": couple.id,
-        "name": couple.name,
+        "name": await get_couple_display_name(db, couple.id) or couple.name,
         "member_count": await count_couple_members(db, couple.id),
     }
 

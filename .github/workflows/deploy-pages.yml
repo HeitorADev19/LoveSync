@@ -1,0 +1,72 @@
+name: Deploy LoveSync to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare static site
+        env:
+          LOVESYNC_API_BASE_URL: ${{ vars.LOVESYNC_API_BASE_URL }}
+        run: |
+          mkdir -p _site
+          cp -R Front-End/. _site/
+          python - <<'PY'
+          import html
+          import os
+          import re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          api_url = os.environ.get("LOVESYNC_API_BASE_URL", "").strip().rstrip("/")
+          if api_url:
+              parsed = urlsplit(api_url)
+              if parsed.scheme != "https" or not parsed.netloc:
+                  raise SystemExit("LOVESYNC_API_BASE_URL must be an absolute HTTPS URL.")
+          else:
+              print("::warning::Set the LOVESYNC_API_BASE_URL repository variable to enable the API.")
+
+          index_path = Path("_site/index.html")
+          index_html = index_path.read_text(encoding="utf-8")
+          index_html, replacements = re.subn(
+              r'(<meta\s+name="api-base-url"\s+content=")[^"]*(")',
+              lambda match: f"{match.group(1)}{html.escape(api_url, quote=True)}{match.group(2)}",
+              index_html,
+              count=1,
+          )
+          if replacements != 1:
+              raise SystemExit("Could not configure the API URL in Front-End/index.html.")
+          index_path.write_text(index_html, encoding="utf-8")
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
