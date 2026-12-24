@@ -1,3 +1,6 @@
+import base64
+import binascii
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -84,12 +87,28 @@ class InviteRead(BaseModel):
 class MemoryCreate(BaseModel):
     title: str
     description: Optional[str] = None
+    photo_data: Optional[str] = Field(default=None, max_length=4_194_400)
+
+    @field_validator("photo_data")
+    @classmethod
+    def validate_photo_data(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        match = re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})", value)
+        if not match:
+            raise ValueError("A foto precisa ser JPEG, PNG ou WebP válida.")
+        try:
+            base64.b64decode(match.group(1), validate=True)
+        except binascii.Error as error:
+            raise ValueError("A foto enviada está inválida.") from error
+        return value
 
 
 class MemoryRead(BaseModel):
     id: int
     title: str
     description: Optional[str]
+    photo_data: Optional[str] = None
     created_at: datetime
 
     class Config:

@@ -441,7 +441,7 @@ function goalCard(goal) {
     <h3>${escapeHtml(goal.title)}</h3><p>${escapeHtml(goal.description || "Um plano especial para vocês.")}</p>
     <div class="goal-progress-row"><span>Progresso de vocês</span><strong>${Number(goal.progress) || 0}%</strong></div>
     <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.max(0, Number(goal.progress) || 0))}%"></div></div>
-    <div class="goal-footer"><span>${escapeHtml(goal.date || "Sem prazo definido")}</span><span class="goal-members"><span class="avatar avatar-ana">A</span><span class="avatar avatar-lucas">L</span></span></div>
+    <div class="goal-footer"><span>${escapeHtml(goal.date || "Sem prazo definido")}</span><span class="goal-members"><span class="avatar avatar-ana">A</span><span class="avatar avatar-lucas">L</span></span>${deleteButton("goal", goal, "plano")}</div>
   </article>`;
 }
 
@@ -450,6 +450,7 @@ function routineRow(routine) {
     <span class="plan-check" aria-hidden="true">♡</span>
     <span class="routine-name">${escapeHtml(routine.title)}</span>
     <span class="routine-time">${escapeHtml(routine.schedule || "")}</span>
+    ${deleteButton("routine", routine, "ritual")}
   </div>`;
 }
 
@@ -473,13 +474,16 @@ function overview() {
   </section>
   <div class="overview-grid">
     <section class="panel plan-panel"><div class="section-heading"><div><h2>Planos que nos movem</h2><p>Sonhos ficam mais perto quando são compartilhados.</p></div><button class="text-link" data-view="metas">Ver todos <span aria-hidden="true">→</span></button></div>
-      <div class="plan-list">${openGoals.slice(0, 3).map((goal) => `<div class="plan-item"><span class="plan-check" aria-hidden="true">${escapeHtml(goal.icon || "♡")}</span><div class="plan-info"><strong>${escapeHtml(goal.title)}</strong><small>${escapeHtml(goal.date || "No nosso tempo")}</small></div><div class="plan-progress"><div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Number(goal.progress) || 0)}%"></div></div><span class="progress-label">${Number(goal.progress) || 0}% do caminho</span></div></div>`).join("") || '<p class="stat-note">Todos os planos estão completos. Que tal sonhar com o próximo?</p>'}</div>
+      <div class="plan-list">${openGoals.slice(0, 3).map((goal) => `<div class="plan-item"><span class="plan-check" aria-hidden="true">${escapeHtml(goal.icon || "♡")}</span><div class="plan-info"><strong>${escapeHtml(goal.title)}</strong><small>${escapeHtml(goal.date || "No nosso tempo")}</small></div><div class="plan-progress"><div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Number(goal.progress) || 0)}%"></div></div><span class="progress-label">${Number(goal.progress) || 0}% do caminho</span></div>${deleteButton("goal", goal, "plano")}</div>`).join("") || '<p class="stat-note">Todos os planos estão completos. Que tal sonhar com o próximo?</p>'}</div>
     </section>
     <section class="panel routine-panel"><div class="section-heading"><div><h2>Nosso ritmo esta semana</h2><p>Rituais simples, memórias bonitas.</p></div><button class="text-link" data-view="rotina">Rotina <span aria-hidden="true">→</span></button></div>
       <div class="routine-list">${state.routines.slice(0, 4).map(routineRow).join("") || '<p class="stat-note">Adicionem um ritual para começar.</p>'}</div>
       <div class="routine-footer"><span aria-hidden="true">✦</span> Presença também é um jeito de amar.</div>
     </section>
-  </div>`;
+  </div>
+  <section class="panel memories-overview"><div class="section-heading"><div><h2>Nossas lembranças</h2><p>Fotos e momentos que vocês guardaram juntos.</p></div><button class="text-link" data-view="memorias">Ver todas <span aria-hidden="true">→</span></button></div>
+    <div class="memory-grid">${state.memories.slice(0, 3).map(memoryCard).join("") || '<p class="stat-note">As memórias adicionadas vão aparecer aqui.</p>'}</div>
+  </section>`;
 }
 
 function goalsPage() {
@@ -493,12 +497,27 @@ function routinesPage() {
       <span class="plan-check" aria-hidden="true">♡</span>
       <div class="routine-detail"><strong>${escapeHtml(routine.title)}</strong><p>${escapeHtml(routine.description || "Um momento para estarem juntos.")}</p></div>
       <span class="routine-schedule">${escapeHtml(routine.schedule || "Quando quiserem")}</span>
+      ${deleteButton("routine", routine, "ritual")}
     </article>`).join("") || '<div class="empty-state"><strong>Criem um ritual que tenha a cara de vocês.</strong><p>Uma caminhada, um jantar ou só alguns minutos de conversa.</p></div>'}</div>`;
 }
 
 function memoriesPage() {
   return `${pageHeader("Nossas memórias", "Momentos que merecem um lugar especial para sempre.", "Guardar memória")}
-    <div class="memory-grid">${state.memories.map((memory) => `<article class="panel memory-card"><div class="memory-cover" aria-hidden="true"><span>${escapeHtml(memory.icon || "♡")}</span></div><div class="memory-copy"><h3>${escapeHtml(memory.title)}</h3><p>${escapeHtml(memory.description || "Uma lembrança para guardar.")}</p><p style="margin-top:9px">${escapeHtml(memory.date || "Hoje")}</p></div></article>`).join("") || '<div class="empty-state"><strong>Os momentos especiais merecem ser lembrados.</strong><p>Guardem aqui a primeira memória de vocês.</p></div>'}</div>`;
+    <div class="memory-grid">${state.memories.map(memoryCard).join("") || '<div class="empty-state"><strong>Os momentos especiais merecem ser lembrados.</strong><p>Guardem aqui a primeira memória de vocês.</p></div>'}</div>`;
+}
+
+function memoryCard(memory) {
+  const photo = memory.photo_data
+    ? `<img src="${escapeHtml(memory.photo_data)}" alt="Foto da memória: ${escapeHtml(memory.title)}" loading="lazy">`
+    : '<span class="memory-placeholder" aria-hidden="true">♡</span>';
+  return `<article class="panel memory-card">
+    <div class="memory-photo">${photo}</div>
+    <div class="memory-copy"><h3>${escapeHtml(memory.title)}</h3><p>${escapeHtml(memory.description || "Uma lembrança para guardar.")}</p><time>${escapeHtml(memory.date || "Hoje")}</time>${deleteButton("memory", memory, "memória")}</div>
+  </article>`;
+}
+
+function deleteButton(type, item, label) {
+  return `<button class="delete-item" type="button" data-delete-type="${type}" data-delete-id="${item.id}" data-delete-title="${escapeHtml(item.title)}" aria-label="Apagar ${label}: ${escapeHtml(item.title)}">Apagar</button>`;
 }
 
 function financesPage() {
@@ -511,7 +530,7 @@ function financesPage() {
       <article class="panel finance-card"><span>Despesas anotadas</span><strong>${state.expenses.length.toString().padStart(2, "0")}</strong><small>tudo no mesmo lugar</small></article>
     </section>
     <section class="panel finance-panel"><div class="section-heading"><div><h2>Despesas compartilhadas</h2><p>Transparência e parceria, sem complicação.</p></div></div>
-      <div class="expense-list">${state.expenses.map((expense) => `<div class="expense-row"><span class="expense-icon" aria-hidden="true">${escapeHtml(expense.icon || "↗")}</span><div class="expense-info"><strong>${escapeHtml(expense.title)}</strong><small>${escapeHtml(expense.category)} · ${escapeHtml(expense.date || "Hoje")}</small></div><span class="expense-amount">${money(Number(expense.amount) || 0)}</span></div>`).join("") || '<div class="empty-state"><strong>Um passo de cada vez.</strong><p>Adicionem uma despesa para começar a organizar os planos juntos.</p></div>'}</div>
+      <div class="expense-list">${state.expenses.map((expense) => `<div class="expense-row"><span class="expense-icon" aria-hidden="true">${escapeHtml(expense.icon || "↗")}</span><div class="expense-info"><strong>${escapeHtml(expense.title)}</strong><small>${escapeHtml(expense.category)} · ${escapeHtml(expense.date || "Hoje")}</small></div><span class="expense-amount">${money(Number(expense.amount) || 0)}</span>${deleteButton("expense", expense, "despesa")}</div>`).join("") || '<div class="empty-state"><strong>Um passo de cada vez.</strong><p>Adicionem uma despesa para começar a organizar os planos juntos.</p></div>'}</div>
     </section>`;
 }
 
@@ -521,6 +540,31 @@ function render() {
   document.querySelector("#goals-nav-count").textContent = state.goals.filter((goal) => Number(goal.progress) < 100).length;
   content.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
   content.querySelectorAll(".add-entry").forEach((button) => button.addEventListener("click", openEntryDialog));
+  content.querySelectorAll("[data-delete-type]").forEach((button) => button.addEventListener("click", deleteEntry));
+}
+
+async function deleteEntry(event) {
+  const button = event.currentTarget;
+  const type = button.dataset.deleteType;
+  const config = {
+    goal: { collection: "goals", path: "goals", label: "plano" },
+    routine: { collection: "routines", path: "routines", label: "ritual" },
+    memory: { collection: "memories", path: "memories", label: "memória" },
+    expense: { collection: "expenses", path: "expenses", label: "despesa" },
+  }[type];
+  if (!config) throw new Error("Não foi possível identificar o item para apagar.");
+  if (!window.confirm(`Apagar ${config.label} "${button.dataset.deleteTitle}"? Esta ação não pode ser desfeita.`)) return;
+
+  button.disabled = true;
+  try {
+    await apiRequest(`/users/${config.path}/${encodeURIComponent(button.dataset.deleteId)}`, { method: "DELETE" });
+    state[config.collection] = state[config.collection].filter((item) => String(item.id) !== button.dataset.deleteId);
+    render();
+    showToast("Item apagado.");
+  } catch (error) {
+    button.disabled = false;
+    showToast(`Não foi possível apagar: ${error.message}`);
+  }
 }
 
 function field(label, name, type, placeholder, options = {}) {
@@ -535,7 +579,7 @@ function openEntryDialog() {
   const forms = {
     metas: { title: "Um novo plano para vocês", fields: field("Qual é o plano?", "title", "text", "Ex.: conhecer um lugar novo", { maxLength: 80 }) + field("Um pouquinho sobre ele", "description", "textarea", "O que torna esse plano especial?", { required: false, maxLength: 220 }) + field("Quando gostariam de realizar?", "date", "date", "Sem prazo definido", { required: false }) },
     rotina: { title: "Um ritual para compartilhar", fields: field("Nome do ritual", "title", "text", "Ex.: café da manhã sem pressa", { maxLength: 80 }) + field("Como vai ser?", "description", "textarea", "Contem um pouquinho sobre esse momento", { required: false, maxLength: 220 }) + field("Quando?", "schedule", "text", "Ex.: todo domingo", { required: false, maxLength: 40 }) },
-    memorias: { title: "Guardar uma memória", fields: field("Que momento foi esse?", "title", "text", "Ex.: nosso passeio favorito", { maxLength: 80 }) + field("Contem essa história", "description", "textarea", "O que vocês querem lembrar?", { required: false, maxLength: 220 }) },
+    memorias: { title: "Guardar uma memória", fields: field("Que momento foi esse?", "title", "text", "Ex.: nosso passeio favorito", { maxLength: 80 }) + field("Contem essa história", "description", "textarea", "O que vocês querem lembrar?", { required: false, maxLength: 220 }) + '<div class="form-field"><label for="photo">Foto da memória (opcional)</label><input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-hint">JPEG, PNG ou WebP · até 3 MB</small></div>' },
     financas: { title: "Anotar uma despesa", fields: field("O que vocês compartilharam?", "title", "text", "Ex.: jantar de sábado", { maxLength: 80 }) + field("Valor", "amount", "number", "0,00", { min: "0.01", step: "0.01" }) + field("Categoria", "category", "select", "", { choices: ["Casa", "Lazer", "Contas", "Viagem", "Outro"] }) + field("Observação", "note", "textarea", "Um detalhe para lembrar", { required: false, maxLength: 220 }) },
     inicio: { title: "Adicionar ao nosso espaço", fields: "" },
   };
@@ -564,7 +608,11 @@ async function handleSubmit(event) {
       body = { title: values.title.trim(), description: values.description.trim() || null, schedule: values.schedule.trim() || null };
     } else if (activeView === "memorias") {
       path = "/users/memories";
-      body = { title: values.title.trim(), description: values.description.trim() || null };
+      body = {
+        title: values.title.trim(),
+        description: values.description.trim() || null,
+        photo_data: await readPhotoData(values.photo),
+      };
     } else if (activeView === "financas") {
       const amount = Number(values.amount);
       if (!Number.isFinite(amount) || amount <= 0) {
@@ -595,6 +643,26 @@ async function handleSubmit(event) {
   } finally {
     submitButton.disabled = false;
   }
+}
+
+async function readPhotoData(file) {
+  if (!(file instanceof File) || !file.name) return null;
+  const supportedTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!supportedTypes.includes(file.type)) {
+    throw new Error("Escolha uma foto JPEG, PNG ou WebP.");
+  }
+  if (file.size > 3 * 1024 * 1024) {
+    throw new Error("A foto precisa ter até 3 MB.");
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Não foi possível ler a foto selecionada."));
+    });
+    reader.addEventListener("error", () => reject(new Error("Não foi possível ler a foto selecionada.")));
+    reader.readAsDataURL(file);
+  });
 }
 
 document.querySelectorAll(".nav-link, .sync-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));

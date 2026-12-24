@@ -87,8 +87,14 @@ async def create_user(
     return user
 
 
-async def create_memory(db: AsyncSession, title: str, description: str, couple_id: int) -> Memory:
-    memory = Memory(title=title, description=description, couple_id=couple_id)
+async def create_memory(
+    db: AsyncSession,
+    title: str,
+    description: str,
+    couple_id: int,
+    photo_data: Optional[str] = None,
+) -> Memory:
+    memory = Memory(title=title, description=description, photo_data=photo_data, couple_id=couple_id)
     db.add(memory)
     await db.commit()
     await db.refresh(memory)
@@ -137,3 +143,43 @@ async def list_expenses(db: AsyncSession, couple_id: int) -> List[Expense]:
 async def list_routines(db: AsyncSession, couple_id: int) -> List[RoutineItem]:
     result = await db.execute(select(RoutineItem).where(RoutineItem.couple_id == couple_id).order_by(RoutineItem.id.desc()))
     return result.scalars().all()
+
+
+async def delete_memory(db: AsyncSession, memory_id: int, couple_id: int) -> bool:
+    result = await db.execute(select(Memory).where(Memory.id == memory_id, Memory.couple_id == couple_id))
+    memory = result.scalars().first()
+    if not memory:
+        return False
+    await db.delete(memory)
+    await db.commit()
+    return True
+
+
+async def delete_goal(db: AsyncSession, goal_id: int, couple_id: int) -> bool:
+    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.couple_id == couple_id))
+    goal = result.scalars().first()
+    if not goal:
+        return False
+    await db.delete(goal)
+    await db.commit()
+    return True
+
+
+async def delete_expense(db: AsyncSession, expense_id: int, couple_id: int) -> bool:
+    result = await db.execute(select(Expense).where(Expense.id == expense_id, Expense.couple_id == couple_id))
+    expense = result.scalars().first()
+    if not expense:
+        return False
+    await db.delete(expense)
+    await db.commit()
+    return True
+
+
+async def delete_routine(db: AsyncSession, routine_id: int, couple_id: int) -> bool:
+    result = await db.execute(select(RoutineItem).where(RoutineItem.id == routine_id, RoutineItem.couple_id == couple_id))
+    routine = result.scalars().first()
+    if not routine:
+        return False
+    await db.delete(routine)
+    await db.commit()
+    return True

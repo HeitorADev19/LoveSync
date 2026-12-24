@@ -23,6 +23,7 @@ async def startup_event() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(ensure_auth_columns)
+        await conn.run_sync(ensure_memory_photo_column)
 
 
 def ensure_auth_columns(connection: Connection) -> None:
@@ -46,6 +47,13 @@ def ensure_auth_columns(connection: Connection) -> None:
     if "invite_expires_at" not in couple_columns:
         connection.execute(text("ALTER TABLE couples ADD COLUMN invite_expires_at TIMESTAMP WITH TIME ZONE"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_couples_invite_token_hash ON couples (invite_token_hash)"))
+
+
+def ensure_memory_photo_column(connection: Connection) -> None:
+    memory_columns = {column["name"] for column in inspect(connection).get_columns("memories")}
+    if "photo_data" not in memory_columns:
+        connection.execute(text("ALTER TABLE memories ADD COLUMN photo_data TEXT"))
+
 
 app.include_router(api_router, prefix="/api/v1")
 

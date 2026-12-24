@@ -16,6 +16,10 @@ from app.crud import (
     create_goal,
     create_memory,
     create_routine,
+    delete_expense,
+    delete_goal,
+    delete_memory,
+    delete_routine,
     list_expenses,
     list_goals,
     list_memories,
@@ -141,12 +145,28 @@ async def add_memory(
     db: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    return await create_memory(db, title=payload.title, description=payload.description or "", couple_id=current_user.couple_id)
+    return await create_memory(
+        db,
+        title=payload.title,
+        description=payload.description or "",
+        couple_id=current_user.couple_id,
+        photo_data=payload.photo_data,
+    )
 
 
 @router.get("/memories", response_model=list[MemoryRead])
 async def get_memories(db: AsyncSession = Depends(get_db_session), current_user: User = Depends(get_current_user)):
     return await list_memories(db, couple_id=current_user.couple_id)
+
+
+@router.delete("/memories/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_memory(
+    memory_id: int,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    if not await delete_memory(db, memory_id=memory_id, couple_id=current_user.couple_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found")
 
 
 @router.post("/goals", response_model=GoalRead)
@@ -167,6 +187,16 @@ async def add_goal(
 @router.get("/goals", response_model=list[GoalRead])
 async def get_goals(db: AsyncSession = Depends(get_db_session), current_user: User = Depends(get_current_user)):
     return await list_goals(db, couple_id=current_user.couple_id)
+
+
+@router.delete("/goals/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_goal(
+    goal_id: int,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    if not await delete_goal(db, goal_id=goal_id, couple_id=current_user.couple_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
 
 
 @router.post("/expenses", response_model=ExpenseRead)
@@ -190,6 +220,16 @@ async def get_expenses(db: AsyncSession = Depends(get_db_session), current_user:
     return await list_expenses(db, couple_id=current_user.couple_id)
 
 
+@router.delete("/expenses/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_expense(
+    expense_id: int,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    if not await delete_expense(db, expense_id=expense_id, couple_id=current_user.couple_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+
+
 @router.post("/routines", response_model=RoutineRead)
 async def add_routine(
     payload: RoutineCreate,
@@ -208,3 +248,13 @@ async def add_routine(
 @router.get("/routines", response_model=list[RoutineRead])
 async def get_routines(db: AsyncSession = Depends(get_db_session), current_user: User = Depends(get_current_user)):
     return await list_routines(db, couple_id=current_user.couple_id)
+
+
+@router.delete("/routines/{routine_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_routine(
+    routine_id: int,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    if not await delete_routine(db, routine_id=routine_id, couple_id=current_user.couple_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Routine not found")
