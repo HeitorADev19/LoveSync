@@ -1,12 +1,13 @@
 const TOKEN_KEY = "lovesync-access-token";
 const THEME_KEY = "lovesync-theme";
 const API_BASE_URL = document.querySelector('meta[name="api-base-url"]').content.trim().replace(/\/+$/, "");
-const emptyState = { goals: [], routines: [], memories: [], expenses: [] };
+const emptyState = { goals: [], routines: [], tasks: [], memories: [], expenses: [] };
 
 const viewTitles = {
   inicio: "Visão geral",
   metas: "Nossos planos",
   rotina: "Rotina a dois",
+  afazeres: "Lista de afazeres",
   memorias: "Nossas memórias",
   financas: "Finanças",
 };
@@ -18,6 +19,8 @@ let currentCouple = null;
 let authMode = "login";
 let pendingInviteToken = null;
 let toastTimeout;
+let taskRefreshTimeout;
+let goalProgressInterval;
 
 const authScreen = document.querySelector("#auth-screen");
 const appShell = document.querySelector("#app-shell");
@@ -104,6 +107,32 @@ function displayDate(value) {
   return Number.isNaN(date.getTime())
     ? String(value)
     : new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", year: "numeric" }).format(date);
+}
+
+function goalProgress(goal, now = Date.now()) {
+  if (goal.completed) return 100;
+  if (!goal.due_date || !goal.created_at) return 0;
+
+  const startedAt = parseTimestamp(goal.created_at);
+  const dueAt = parseTimestamp(goal.due_date);
+  if (!Number.isFinite(startedAt) || !Number.isFinite(dueAt)) return 0;
+  if (dueAt <= startedAt) return now >= dueAt ? 99 : 0;
+
+  const elapsed = (now - startedAt) / (dueAt - startedAt);
+  return Math.min(99, Math.max(0, Math.floor(elapsed * 100)));
+}
+
+function parseTimestamp(value) {
+  if (typeof value !== "string") return Number.NaN;
+  const timestamp = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}Z`;
+  return Date.parse(timestamp);
+}
+
+function localDateValue() {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${today.getFullYear()}-${month}-${day}`;
 }
 
 function currentDate(compact = false) {
@@ -344,11 +373,12 @@ async function initializeApp() {
 async function loadWorkspace() {
   document.querySelector("#connection-status").textContent = "Carregando dados";
   content.innerHTML = '<div class="empty-state"><strong>Buscando o espaço de vocês...</strong><p>Carregando os dados salvos na API.</p></div>';
-  const [user, couple, goals, routines, memories, expenses] = await Promise.all([
+  const [user, couple, goals, routines, tasks, memories, expenses] = await Promise.all([
     apiRequest("/users/me"),
     apiRequest("/users/couple"),
     apiRequest("/users/goals"),
     apiRequest("/users/routines"),
+    apiRequest(`/users/tasks?today=${localDateValue()}`),
     apiRequest("/users/memories"),
     apiRequest("/users/expenses"),
   ]);
@@ -357,14 +387,17 @@ async function loadWorkspace() {
   state = {
     goals: goals.map((goal) => ({
       ...goal,
-      progress: goal.completed ? 100 : 0,
+      progress: goalProgress(goal),
       date: displayDate(goal.due_date),
       category: "Nosso plano",
     })),
     routines,
+    tasks: tasks.map((task) => ({ ...task, date: displayDate(task.created_at) })),
     memories: memories.map((memory) => ({ ...memory, date: displayDate(memory.created_at) })),
     expenses: expenses.map((expense) => ({ ...expense, date: displayDate(expense.created_at) })),
   };
+  scheduleTaskRefresh();
+  scheduleGoalProgressRefresh();
   updateProfileDisplay(user);
   updateCoupleDisplay(couple);
   document.querySelector("#connection-status").textContent = "API conectada";
@@ -436,11 +469,12 @@ function pageHeader(title, subtitle, buttonLabel = "Adicionar") {
 }
 
 function goalCard(goal) {
+  const progress = goalProgress(goal);
   return `<article class="panel goal-card">
     <div class="goal-top"><span class="goal-icon" aria-hidden="true">${escapeHtml(goal.icon || "♡")}</span><span class="goal-tag">${escapeHtml(goal.category || "Nosso plano")}</span></div>
     <h3>${escapeHtml(goal.title)}</h3><p>${escapeHtml(goal.description || "Um plano especial para vocês.")}</p>
-    <div class="goal-progress-row"><span>Progresso de vocês</span><strong>${Number(goal.progress) || 0}%</strong></div>
-    <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.max(0, Number(goal.progress) || 0))}%"></div></div>
+    <div class="goal-progress-row"><span>Progresso de vocês</span><strong>${progress}%</strong></div>
+    <div class="progress-track"><div class="progress-fill" style="width:${progress}%"></div></div>
     <div class="goal-footer"><span>${escapeHtml(goal.date || "Sem prazo definido")}</span><span class="goal-members"><span class="avatar avatar-ana">A</span><span class="avatar avatar-lucas">L</span></span>${deleteButton("goal", goal, "plano")}</div>
   </article>`;
 }
@@ -456,7 +490,7 @@ function routineRow(routine) {
 
 function overview() {
   const totalExpenses = state.expenses.reduce((total, expense) => total + Number(expense.amount || 0), 0);
-  const openGoals = state.goals.filter((goal) => Number(goal.progress) < 100);
+  const openGoals = state.goals.filter((goal) => goalProgress(goal) < 100);
   const firstName = (currentUser?.full_name || "Olá").trim().split(/\s+/)[0];
   return `<div class="welcome-row">
     <div><span class="eyebrow">UM LUGAR SÓ DE VOCÊS</span><h1>Olá, ${escapeHtml(firstName)} <span aria-hidden="true">☀</span></h1><p>Que bom ter você por aqui. <span>Um dia de cada vez.</span></p></div>
@@ -474,7 +508,7 @@ function overview() {
   </section>
   <div class="overview-grid">
     <section class="panel plan-panel"><div class="section-heading"><div><h2>Planos que nos movem</h2><p>Sonhos ficam mais perto quando são compartilhados.</p></div><button class="text-link" data-view="metas">Ver todos <span aria-hidden="true">→</span></button></div>
-      <div class="plan-list">${openGoals.slice(0, 3).map((goal) => `<div class="plan-item"><span class="plan-check" aria-hidden="true">${escapeHtml(goal.icon || "♡")}</span><div class="plan-info"><strong>${escapeHtml(goal.title)}</strong><small>${escapeHtml(goal.date || "No nosso tempo")}</small></div><div class="plan-progress"><div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Number(goal.progress) || 0)}%"></div></div><span class="progress-label">${Number(goal.progress) || 0}% do caminho</span></div>${deleteButton("goal", goal, "plano")}</div>`).join("") || '<p class="stat-note">Todos os planos estão completos. Que tal sonhar com o próximo?</p>'}</div>
+      <div class="plan-list">${openGoals.slice(0, 3).map((goal) => `<div class="plan-item"><span class="plan-check" aria-hidden="true">${escapeHtml(goal.icon || "♡")}</span><div class="plan-info"><strong>${escapeHtml(goal.title)}</strong><small>${escapeHtml(goal.date || "No nosso tempo")}</small></div><div class="plan-progress"><div class="progress-track"><div class="progress-fill" style="width:${goalProgress(goal)}%"></div></div><span class="progress-label">${goalProgress(goal)}% do caminho</span></div>${deleteButton("goal", goal, "plano")}</div>`).join("") || '<p class="stat-note">Todos os planos estão completos. Que tal sonhar com o próximo?</p>'}</div>
     </section>
     <section class="panel routine-panel"><div class="section-heading"><div><h2>Nosso ritmo esta semana</h2><p>Rituais simples, memórias bonitas.</p></div><button class="text-link" data-view="rotina">Rotina <span aria-hidden="true">→</span></button></div>
       <div class="routine-list">${state.routines.slice(0, 4).map(routineRow).join("") || '<p class="stat-note">Adicionem um ritual para começar.</p>'}</div>
@@ -499,6 +533,49 @@ function routinesPage() {
       <span class="routine-schedule">${escapeHtml(routine.schedule || "Quando quiserem")}</span>
       ${deleteButton("routine", routine, "ritual")}
     </article>`).join("") || '<div class="empty-state"><strong>Criem um ritual que tenha a cara de vocês.</strong><p>Uma caminhada, um jantar ou só alguns minutos de conversa.</p></div>'}</div>`;
+}
+
+function afazeresPage() {
+  const pendingCount = state.tasks.filter((task) => !task.completed).length;
+  const completedCount = state.tasks.length - pendingCount;
+  const tasks = [...state.tasks].sort((first, second) =>
+    Number(first.completed) - Number(second.completed) || String(second.created_at).localeCompare(String(first.created_at)),
+  );
+  const activeTasks = tasks.filter((task) => task.task_type !== "temporary" || !task.completed);
+  const temporaryTasks = tasks.filter((task) => task.task_type === "temporary" && task.completed);
+  return `${pageHeader("Lista de afazeres", "Pequenas tarefas para organizar o dia a dia de vocês.", "Adicionar afazer")}
+    <section class="panel todo-panel">
+      <div class="section-heading"><div><h2>Afazeres compartilhados</h2><p>${pendingCount} pendente${pendingCount === 1 ? "" : "s"} · ${completedCount} concluído${completedCount === 1 ? "" : "s"}</p></div></div>
+      <div class="todo-list">${activeTasks.map(taskCard).join("") || '<div class="empty-state"><strong>Não há afazeres por enquanto.</strong><p>Adicionem uma tarefa para começar a organizar juntos.</p></div>'}</div>
+    </section>
+    <section class="panel todo-panel temporary-tasks-panel">
+      <div class="section-heading"><div><h2>Afazeres temporários</h2><p>Os concluídos ficam aqui até o prazo escolhido acabar.</p></div></div>
+      <div class="todo-list">${temporaryTasks.map(taskCard).join("") || '<div class="empty-state"><strong>Nenhum afazer temporário concluído.</strong><p>Ao concluir um, ele aparece aqui antes de sumir automaticamente.</p></div>'}</div>
+    </section>`;
+}
+
+function taskCard(task) {
+  const completed = Boolean(task.completed);
+  const typeNames = { once: "Pontual", daily: "Diário", temporary: "Temporário" };
+  const detail = task.task_type === "temporary"
+    ? completed
+      ? temporaryTaskExpiryText(task.expires_at)
+      : `Temporário · some ${task.expires_after_days} ${task.expires_after_days === 1 ? "dia" : "dias"} após concluir`
+    : `${typeNames[task.task_type] || "Pontual"} · Adicionado ${task.date || "hoje"}`;
+  return `<article class="panel todo-card">
+    <button class="todo-toggle${completed ? " completed" : ""}" type="button" data-task-toggle data-task-id="${task.id}" aria-pressed="${completed}" aria-label="${completed ? "Marcar como pendente" : "Marcar como concluído"}: ${escapeHtml(task.title)}"><span aria-hidden="true">${completed ? "✓" : ""}</span></button>
+    <div class="todo-content"><strong class="${completed ? "completed" : ""}">${escapeHtml(task.title)}</strong><small>${escapeHtml(detail)}</small></div>
+    ${deleteButton("task", task, "afazer")}
+  </article>`;
+}
+
+function temporaryTaskExpiryText(expiresAt) {
+  const remainingMilliseconds = Date.parse(expiresAt) - Date.now();
+  if (!Number.isFinite(remainingMilliseconds) || remainingMilliseconds <= 0) return "Removendo automaticamente";
+  const remainingHours = Math.ceil(remainingMilliseconds / (60 * 60 * 1000));
+  if (remainingHours < 24) return `Some em ${remainingHours} ${remainingHours === 1 ? "hora" : "horas"}`;
+  const remainingDays = Math.ceil(remainingHours / 24);
+  return `Some em ${remainingDays} ${remainingDays === 1 ? "dia" : "dias"}`;
 }
 
 function memoriesPage() {
@@ -535,12 +612,21 @@ function financesPage() {
 }
 
 function render() {
-  const pages = { inicio: overview, metas: goalsPage, rotina: routinesPage, memorias: memoriesPage, financas: financesPage };
+  const pages = { inicio: overview, metas: goalsPage, rotina: routinesPage, afazeres: afazeresPage, memorias: memoriesPage, financas: financesPage };
   content.innerHTML = pages[activeView]();
-  document.querySelector("#goals-nav-count").textContent = state.goals.filter((goal) => Number(goal.progress) < 100).length;
+  document.querySelector("#goals-nav-count").textContent = state.goals.filter((goal) => goalProgress(goal) < 100).length;
   content.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
   content.querySelectorAll(".add-entry").forEach((button) => button.addEventListener("click", openEntryDialog));
   content.querySelectorAll("[data-delete-type]").forEach((button) => button.addEventListener("click", deleteEntry));
+  content.querySelectorAll("[data-task-toggle]").forEach((button) => button.addEventListener("click", toggleTask));
+}
+
+function scheduleGoalProgressRefresh() {
+  clearInterval(goalProgressInterval);
+  if (!localStorage.getItem(TOKEN_KEY)) return;
+  goalProgressInterval = setInterval(() => {
+    if (activeView === "inicio" || activeView === "metas") render();
+  }, 60_000);
 }
 
 async function deleteEntry(event) {
@@ -551,6 +637,7 @@ async function deleteEntry(event) {
     routine: { collection: "routines", path: "routines", label: "ritual" },
     memory: { collection: "memories", path: "memories", label: "memória" },
     expense: { collection: "expenses", path: "expenses", label: "despesa" },
+    task: { collection: "tasks", path: "tasks", label: "afazer" },
   }[type];
   if (!config) throw new Error("Não foi possível identificar o item para apagar.");
   if (!window.confirm(`Apagar ${config.label} "${button.dataset.deleteTitle}"? Esta ação não pode ser desfeita.`)) return;
@@ -559,6 +646,7 @@ async function deleteEntry(event) {
   try {
     await apiRequest(`/users/${config.path}/${encodeURIComponent(button.dataset.deleteId)}`, { method: "DELETE" });
     state[config.collection] = state[config.collection].filter((item) => String(item.id) !== button.dataset.deleteId);
+    if (config.collection === "tasks") scheduleTaskRefresh();
     render();
     showToast("Item apagado.");
   } catch (error) {
@@ -567,11 +655,136 @@ async function deleteEntry(event) {
   }
 }
 
+async function toggleTask(event) {
+  const button = event.currentTarget;
+  const taskId = button.dataset.taskId;
+  const task = state.tasks.find((item) => String(item.id) === taskId);
+  if (!task) {
+    showToast("Esse afazer não está mais disponível.");
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    const updated = await apiRequest(`/users/tasks/${encodeURIComponent(taskId)}`, {
+      method: "PATCH",
+      body: { completed: !task.completed, today: localDateValue() },
+    });
+    state.tasks = state.tasks.map((item) =>
+      item.id === updated.id ? { ...updated, date: displayDate(updated.created_at) } : item,
+    );
+    scheduleTaskRefresh();
+    render();
+  } catch (error) {
+    button.disabled = false;
+    showToast(`Não foi possível atualizar o afazer: ${error.message}`);
+  }
+}
+
+function scheduleTaskRefresh(retryDelay) {
+  clearTimeout(taskRefreshTimeout);
+  if (!localStorage.getItem(TOKEN_KEY)) return;
+
+  const now = new Date();
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() + 100;
+  const expirations = state.tasks
+    .filter((task) => task.task_type === "temporary" && task.completed && task.expires_at)
+    .map((task) => Date.parse(task.expires_at))
+    .filter((timestamp) => Number.isFinite(timestamp) && timestamp > now.getTime());
+  const nextRefresh = Math.min(nextMidnight, ...expirations);
+  const delay = retryDelay ?? Math.min(2_147_483_647, Math.max(1000, nextRefresh - now.getTime()));
+
+  taskRefreshTimeout = setTimeout(async () => {
+    let failed = false;
+    try {
+      const tasks = await apiRequest(`/users/tasks?today=${localDateValue()}`);
+      state.tasks = tasks.map((task) => ({ ...task, date: displayDate(task.created_at) }));
+      if (activeView === "afazeres") render();
+    } catch (error) {
+      if (localStorage.getItem(TOKEN_KEY)) {
+        showToast(`Não foi possível atualizar os afazeres: ${error.message}`);
+        failed = true;
+      }
+    }
+    scheduleTaskRefresh(failed ? 60_000 : undefined);
+  }, delay);
+}
+
+function expenseCategoryChoices() {
+  const categories = ["Casa", "Lazer", "Contas", "Viagem"];
+  state.expenses.forEach((expense) => {
+    const category = typeof expense.category === "string" ? expense.category.trim() : "";
+    if (category && category.toLowerCase() !== "general" && !categories.some((item) => item.toLowerCase() === category.toLowerCase())) {
+      categories.push(category);
+    }
+  });
+  return [...categories, { value: "__lovesync_add_category__", label: "Outra categoria..." }];
+}
+
+function configureCategorySelect() {
+  const select = formFields.querySelector("#category");
+  if (!select) return;
+
+  let selectedCategory = select.value;
+  select.addEventListener("change", () => {
+    if (select.value !== "__lovesync_add_category__") {
+      selectedCategory = select.value;
+      return;
+    }
+
+    const enteredCategory = window.prompt("Qual é o nome da nova categoria?");
+    const category = enteredCategory?.trim();
+    if (!category) {
+      select.value = selectedCategory;
+      return;
+    }
+    if (category.length > 120 || category === "__lovesync_add_category__") {
+      showToast("O nome da categoria deve ter até 120 caracteres.");
+      select.value = selectedCategory;
+      return;
+    }
+
+    const existingOption = Array.from(select.options).find(
+      (option) => option.value.toLowerCase() === category.toLowerCase(),
+    );
+    if (existingOption) {
+      select.value = existingOption.value;
+    } else {
+      const option = document.createElement("option");
+      option.value = category;
+      option.textContent = category;
+      select.add(option, select.options.length - 1);
+      select.value = category;
+    }
+    selectedCategory = select.value;
+  });
+}
+
+function configureTaskForm() {
+  const taskType = formFields.querySelector("#task_type");
+  const expirationField = formFields.querySelector("#task-expiration-field");
+  const expirationInput = formFields.querySelector("#expires_after_days");
+  if (!taskType || !expirationField || !expirationInput) return;
+
+  const updateExpirationVisibility = () => {
+    const isTemporary = taskType.value === "temporary";
+    expirationField.hidden = !isTemporary;
+    expirationInput.required = isTemporary;
+    if (!isTemporary) expirationInput.value = "";
+  };
+  taskType.addEventListener("change", updateExpirationVisibility);
+  updateExpirationVisibility();
+}
+
 function field(label, name, type, placeholder, options = {}) {
   const required = options.required !== false ? "required" : "";
   const maxLength = options.maxLength ? `maxlength="${options.maxLength}"` : "";
   if (type === "textarea") return `<div class="form-field"><label for="${name}">${label}</label><textarea id="${name}" name="${name}" placeholder="${placeholder}" ${required} ${maxLength}></textarea></div>`;
-  if (type === "select") return `<div class="form-field"><label for="${name}">${label}</label><select id="${name}" name="${name}" ${required}>${options.choices.map((choice) => `<option value="${escapeHtml(choice)}">${escapeHtml(choice)}</option>`).join("")}</select></div>`;
+  if (type === "select") return `<div class="form-field"><label for="${name}">${label}</label><select id="${name}" name="${name}" ${required}>${options.choices.map((choice) => {
+    const value = typeof choice === "string" ? choice : choice.value;
+    const labelText = typeof choice === "string" ? choice : choice.label;
+    return `<option value="${escapeHtml(value)}">${escapeHtml(labelText)}</option>`;
+  }).join("")}</select></div>`;
   return `<div class="form-field"><label for="${name}">${label}</label><input id="${name}" name="${name}" type="${type}" placeholder="${placeholder}" ${required} ${maxLength} ${options.min !== undefined ? `min="${options.min}"` : ""} ${options.max !== undefined ? `max="${options.max}"` : ""} ${options.step ? `step="${options.step}"` : ""}></div>`;
 }
 
@@ -579,13 +792,16 @@ function openEntryDialog() {
   const forms = {
     metas: { title: "Um novo plano para vocês", fields: field("Qual é o plano?", "title", "text", "Ex.: conhecer um lugar novo", { maxLength: 80 }) + field("Um pouquinho sobre ele", "description", "textarea", "O que torna esse plano especial?", { required: false, maxLength: 220 }) + field("Quando gostariam de realizar?", "date", "date", "Sem prazo definido", { required: false }) },
     rotina: { title: "Um ritual para compartilhar", fields: field("Nome do ritual", "title", "text", "Ex.: café da manhã sem pressa", { maxLength: 80 }) + field("Como vai ser?", "description", "textarea", "Contem um pouquinho sobre esse momento", { required: false, maxLength: 220 }) + field("Quando?", "schedule", "text", "Ex.: todo domingo", { required: false, maxLength: 40 }) },
+    afazeres: { title: "Adicionar um afazer", fields: field("O que precisa ser feito?", "title", "text", "Ex.: comprar ingredientes para o jantar", { maxLength: 120 }) + field("Tipo de afazer", "task_type", "select", "", { choices: [{ value: "once", label: "Pontual" }, { value: "daily", label: "Diário" }, { value: "temporary", label: "Temporário" }] }) + '<div id="task-expiration-field" hidden>' + field("Apagar quantos dias após concluir?", "expires_after_days", "number", "Ex.: 7", { required: false, min: 1, max: 3650, step: 1 }) + '<small class="field-hint">Ao concluir, o afazer vai para a seção de temporários.</small></div>' },
     memorias: { title: "Guardar uma memória", fields: field("Que momento foi esse?", "title", "text", "Ex.: nosso passeio favorito", { maxLength: 80 }) + field("Contem essa história", "description", "textarea", "O que vocês querem lembrar?", { required: false, maxLength: 220 }) + '<div class="form-field"><label for="photo">Foto da memória (opcional)</label><input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-hint">JPEG, PNG ou WebP · até 3 MB</small></div>' },
-    financas: { title: "Anotar uma despesa", fields: field("O que vocês compartilharam?", "title", "text", "Ex.: jantar de sábado", { maxLength: 80 }) + field("Valor", "amount", "number", "0,00", { min: "0.01", step: "0.01" }) + field("Categoria", "category", "select", "", { choices: ["Casa", "Lazer", "Contas", "Viagem", "Outro"] }) + field("Observação", "note", "textarea", "Um detalhe para lembrar", { required: false, maxLength: 220 }) },
+    financas: { title: "Anotar uma despesa", fields: field("O que vocês compartilharam?", "title", "text", "Ex.: jantar de sábado", { maxLength: 80 }) + field("Valor", "amount", "number", "0,00", { min: "0.01", step: "0.01" }) + field("Categoria", "category", "select", "", { choices: expenseCategoryChoices() }) + field("Observação", "note", "textarea", "Um detalhe para lembrar", { required: false, maxLength: 220 }) },
     inicio: { title: "Adicionar ao nosso espaço", fields: "" },
   };
   const config = forms[activeView];
   document.querySelector("#dialog-title").textContent = config.title;
   formFields.innerHTML = config.fields;
+  configureCategorySelect();
+  configureTaskForm();
   document.querySelector("#form-error").textContent = "";
   dialog.showModal();
   formFields.querySelector("input, textarea, select")?.focus();
@@ -606,6 +822,18 @@ async function handleSubmit(event) {
     } else if (activeView === "rotina") {
       path = "/users/routines";
       body = { title: values.title.trim(), description: values.description.trim() || null, schedule: values.schedule.trim() || null };
+    } else if (activeView === "afazeres") {
+      path = "/users/tasks";
+      const expiresAfterDays = values.task_type === "temporary" ? Number(values.expires_after_days) : null;
+      if (values.task_type === "temporary" && (!Number.isInteger(expiresAfterDays) || expiresAfterDays < 1 || expiresAfterDays > 3650)) {
+        document.querySelector("#form-error").textContent = "Escolham um prazo entre 1 e 3650 dias.";
+        return;
+      }
+      body = {
+        title: values.title.trim(),
+        task_type: values.task_type,
+        expires_after_days: expiresAfterDays,
+      };
     } else if (activeView === "memorias") {
       path = "/users/memories";
       body = {
@@ -625,15 +853,18 @@ async function handleSubmit(event) {
       throw new Error("Não é possível adicionar esse tipo de item nesta tela.");
     }
     const created = await apiRequest(path, { method: "POST", body });
-    const collections = { "/users/goals": "goals", "/users/routines": "routines", "/users/memories": "memories", "/users/expenses": "expenses" };
+    const collections = { "/users/goals": "goals", "/users/routines": "routines", "/users/tasks": "tasks", "/users/memories": "memories", "/users/expenses": "expenses" };
     const normalized = path === "/users/goals"
-      ? { ...created, progress: created.completed ? 100 : 0, date: displayDate(created.due_date), category: "Nosso plano" }
+      ? { ...created, progress: goalProgress(created), date: displayDate(created.due_date), category: "Nosso plano" }
+      : path === "/users/tasks"
+        ? { ...created, date: displayDate(created.created_at) }
       : path === "/users/memories"
         ? { ...created, date: displayDate(created.created_at) }
         : path === "/users/expenses"
           ? { ...created, date: displayDate(created.created_at) }
           : created;
     state[collections[path]].unshift(normalized);
+    if (path === "/users/tasks") scheduleTaskRefresh();
     render();
     dialog.close();
     form.reset();
@@ -723,6 +954,10 @@ document.querySelectorAll(".theme-toggle").forEach((button) => {
   });
 });
 function logout() {
+  clearTimeout(taskRefreshTimeout);
+  taskRefreshTimeout = null;
+  clearInterval(goalProgressInterval);
+  goalProgressInterval = null;
   profileDialog.close();
   localStorage.removeItem(TOKEN_KEY);
   currentUser = null;

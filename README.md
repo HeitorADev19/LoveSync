@@ -30,6 +30,7 @@ Por padrão, o frontend usa `http://localhost:8000/api/v1`. Para outro endereço
 
 Instale as dependências uma vez, na raiz do repositório:
 
+
 ```powershell
 python -m pip install -r requirements.txt
 ```

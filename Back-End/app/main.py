@@ -24,6 +24,8 @@ async def startup_event() -> None:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(ensure_auth_columns)
         await conn.run_sync(ensure_memory_photo_column)
+        await conn.run_sync(ensure_task_columns)
+        await conn.run_sync(ensure_goal_created_at_column)
 
 
 def ensure_auth_columns(connection: Connection) -> None:
@@ -53,6 +55,25 @@ def ensure_memory_photo_column(connection: Connection) -> None:
     memory_columns = {column["name"] for column in inspect(connection).get_columns("memories")}
     if "photo_data" not in memory_columns:
         connection.execute(text("ALTER TABLE memories ADD COLUMN photo_data TEXT"))
+
+
+def ensure_task_columns(connection: Connection) -> None:
+    task_columns = {column["name"] for column in inspect(connection).get_columns("tasks")}
+    if "task_type" not in task_columns:
+        connection.execute(text("ALTER TABLE tasks ADD COLUMN task_type VARCHAR(16) NOT NULL DEFAULT 'once'"))
+    if "completed_on" not in task_columns:
+        connection.execute(text("ALTER TABLE tasks ADD COLUMN completed_on DATE"))
+    if "completed_at" not in task_columns:
+        connection.execute(text("ALTER TABLE tasks ADD COLUMN completed_at TIMESTAMP WITH TIME ZONE"))
+    if "expires_after_days" not in task_columns:
+        connection.execute(text("ALTER TABLE tasks ADD COLUMN expires_after_days INTEGER"))
+
+
+def ensure_goal_created_at_column(connection: Connection) -> None:
+    goal_columns = {column["name"] for column in inspect(connection).get_columns("goals")}
+    if "created_at" not in goal_columns:
+        connection.execute(text("ALTER TABLE goals ADD COLUMN created_at TIMESTAMP"))
+        connection.execute(text("UPDATE goals SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"))
 
 
 app.include_router(api_router, prefix="/api/v1")

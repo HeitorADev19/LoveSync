@@ -1,5 +1,5 @@
 import base64
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -16,18 +16,22 @@ from app.crud import (
     create_goal,
     create_memory,
     create_routine,
+    create_task,
     delete_expense,
     delete_goal,
     delete_memory,
     delete_routine,
+    delete_task,
     list_expenses,
     list_goals,
     list_memories,
     list_routines,
+    list_tasks,
+    update_task,
     get_user_by_email,
     get_user_by_username,
 )
-from app.db.models import Couple, User
+from app.db.models import Couple, TaskItem, User
 from app.schemas import (
     CoupleRead,
     ExpenseCreate,
@@ -40,11 +44,37 @@ from app.schemas import (
     MemoryRead,
     RoutineCreate,
     RoutineRead,
+    TaskCreate,
+    TaskRead,
+    TaskUpdate,
     UserRead,
     UserUpdate,
 )
 
 router = APIRouter()
+
+
+def task_read_data(task: TaskItem, today: date) -> TaskRead:
+    completed = task.completed
+    if task.task_type == "daily":
+        completed = task.completed_on == today
+
+    expires_at = None
+    if task.task_type == "temporary" and task.completed_at and task.expires_after_days:
+        completed_at = task.completed_at
+        if completed_at.tzinfo is None:
+            completed_at = completed_at.replace(tzinfo=timezone.utc)
+        expires_at = completed_at + timedelta(days=task.expires_after_days)
+
+    return TaskRead(
+        id=task.id,
+        title=task.title,
+        completed=completed,
+        task_type=task.task_type,
+        expires_after_days=task.expires_after_days,
+        expires_at=expires_at,
+        created_at=task.created_at,
+    )
 
 
 @router.get("/me", response_model=UserRead)
@@ -258,3 +288,60 @@ async def remove_routine(
 ):
     if not await delete_routine(db, routine_id=routine_id, couple_id=current_user.couple_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Routine not found")
+
+
+@router.post("/tasks", response_model=TaskRead)
+async def add_task(
+    payload: TaskCreate,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    task = await create_task(
+        db,
+        title=payload.title,
+        couple_id=current_user.couple_id,
+        task_type=payload.task_type,
+        expires_after_days=payload.expires_after_days,
+    )
+    return task_read_data(task, datetime.now(timezone.utc).date())
+
+
+@router.get("/tasks", response_model=list[TaskRead])
+async def get_tasks(
+    today: date | None = None,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    task_date = today or datetime.now(timezone.utc).date()
+    tasks = await list_tasks(db, couple_id=current_user.couple_id)
+    return [task_read_data(task, task_date) for task in tasks]
+
+
+@router.patch("/tasks/{task_id}", response_model=TaskRead)
+async def update_task_status(
+    task_id: int,
+    payload: TaskUpdate,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    task_date = payload.today or datetime.now(timezone.utc).date()
+    task = await update_task(
+        db,
+        task_id=task_id,
+        couple_id=current_user.couple_id,
+        completed=payload.completed,
+        today=task_date,
+    )
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    return task_read_data(task, task_date)
+
+
+@router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_task(
+    task_id: int,
+    db: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+):
+    if not await delete_task(db, task_id=task_id, couple_id=current_user.couple_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")

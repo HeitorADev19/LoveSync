@@ -1,10 +1,10 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 
-from app.db.models import Couple, User, Memory, Goal, Expense, RoutineItem
+from app.db.models import Couple, User, Memory, Goal, Expense, RoutineItem, TaskItem
 from app.core.security import get_password_hash
 
 
@@ -181,5 +181,78 @@ async def delete_routine(db: AsyncSession, routine_id: int, couple_id: int) -> b
     if not routine:
         return False
     await db.delete(routine)
+    await db.commit()
+    return True
+
+
+async def create_task(
+    db: AsyncSession,
+    title: str,
+    couple_id: int,
+    task_type: str,
+    expires_after_days: Optional[int],
+) -> TaskItem:
+    task = TaskItem(
+        title=title,
+        couple_id=couple_id,
+        task_type=task_type,
+        expires_after_days=expires_after_days,
+    )
+    db.add(task)
+    await db.commit()
+    await db.refresh(task)
+    return task
+
+
+async def list_tasks(db: AsyncSession, couple_id: int) -> List[TaskItem]:
+    result = await db.execute(
+        select(TaskItem)
+        .where(TaskItem.couple_id == couple_id)
+        .order_by(TaskItem.completed, TaskItem.created_at.desc())
+    )
+    tasks = result.scalars().all()
+    now = datetime.now(timezone.utc)
+    expired_ids = set()
+    for task in tasks:
+        if task.task_type != "temporary" or not task.completed or not task.completed_at or not task.expires_after_days:
+            continue
+        completed_at = task.completed_at
+        if completed_at.tzinfo is None:
+            completed_at = completed_at.replace(tzinfo=timezone.utc)
+        if completed_at + timedelta(days=task.expires_after_days) <= now:
+            await db.delete(task)
+            expired_ids.add(task.id)
+    if expired_ids:
+        await db.commit()
+    return [task for task in tasks if task.id not in expired_ids]
+
+
+async def update_task(
+    db: AsyncSession,
+    task_id: int,
+    couple_id: int,
+    completed: bool,
+    today: date,
+) -> Optional[TaskItem]:
+    result = await db.execute(select(TaskItem).where(TaskItem.id == task_id, TaskItem.couple_id == couple_id))
+    task = result.scalars().first()
+    if not task:
+        return None
+    task.completed = completed
+    if task.task_type == "daily":
+        task.completed_on = today if completed else None
+    elif task.task_type == "temporary":
+        task.completed_at = datetime.now(timezone.utc) if completed else None
+    await db.commit()
+    await db.refresh(task)
+    return task
+
+
+async def delete_task(db: AsyncSession, task_id: int, couple_id: int) -> bool:
+    result = await db.execute(select(TaskItem).where(TaskItem.id == task_id, TaskItem.couple_id == couple_id))
+    task = result.scalars().first()
+    if not task:
+        return False
+    await db.delete(task)
     await db.commit()
     return True

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import relationship
 
 from app.db.base import Base
@@ -18,6 +18,7 @@ class Couple(Base):
     goals = relationship("Goal", back_populates="couple", cascade="all, delete")
     expenses = relationship("Expense", back_populates="couple", cascade="all, delete")
     routines = relationship("RoutineItem", back_populates="couple", cascade="all, delete")
+    todo_items = relationship("TaskItem", back_populates="couple", cascade="all, delete")
 
 
 class User(Base):
@@ -58,6 +59,7 @@ class Goal(Base):
     description = Column(Text)
     completed = Column(Boolean, default=False)
     due_date = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
     couple_id = Column(Integer, ForeignKey("couples.id"), nullable=False)
 
     couple = relationship("Couple", back_populates="goals")
@@ -88,3 +90,19 @@ class RoutineItem(Base):
     couple_id = Column(Integer, ForeignKey("couples.id"), nullable=False)
 
     couple = relationship("Couple", back_populates="routines")
+
+
+class TaskItem(Base):
+    __tablename__ = "tasks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(120), nullable=False)
+    completed = Column(Boolean, default=False, nullable=False)
+    task_type = Column(String(16), default="once", nullable=False)
+    completed_on = Column(Date, nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    expires_after_days = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    couple_id = Column(Integer, ForeignKey("couples.id"), nullable=False)
+
+    couple = relationship("Couple", back_populates="todo_items")
